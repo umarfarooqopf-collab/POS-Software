@@ -41,8 +41,9 @@ export async function api<T = any>(
     /* not JSON */
   }
   if (!res.ok) {
-    // A gateway error from the host means the Node app is down/restarting: treat like offline.
-    const network = res.status === 502 || res.status === 503 || res.status === 504;
+    // A gateway error page from the host (no JSON) means the Node app is down/restarting: treat like offline.
+    // Our own server always answers JSON, e.g. 503 "database unreachable", which must be shown as is.
+    const network = !data && (res.status === 502 || res.status === 503 || res.status === 504);
     throw new ApiError(data?.error || `Server error ${res.status}`, res.status, network);
   }
   return data as T;
