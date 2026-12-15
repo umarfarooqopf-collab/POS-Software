@@ -8,7 +8,8 @@ See `docs/PLAN.md` for the plan and requirements.
 1. **Database**: hPanel → Databases → MySQL → create a database + user. Note name, user, password.
 2. **Node.js app**: hPanel → Websites → Add website → Node.js app → connect this GitHub repo.
    - Domain: `pos.mediumminds.com`
-   - Node version: 20 or newer
+   - Node version: **22.x** (or 24.x). Older versions fail the build with
+     `node:util does not provide an export named styleText`.
    - Build command: `npm run build`
    - Start / entry file: `server.js`
    - Turn on auto-deploy on push.
