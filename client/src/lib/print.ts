@@ -1,0 +1,128 @@
+import { parseJson, type DealLine, type Order, type OrderItem, type Payment, type Shift, type Ticket, type TicketItem } from './db';
+import type { ShiftSummary } from './orders';
+import { fmtDateTime, METHOD_LABEL, money, TYPE_LABEL } from './util';
+
+type Settings = Record<string, string>;
+
+const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
+
+const CSS = `
+@page { size: 80mm auto; margin: 0; }
+* { box-sizing: border-box; }
+body { width: 80mm; margin: 0; padding: 3mm 4mm; font-family: 'Courier New', monospace; font-size: 12px; color: #000; }
+h1 { font-size: 16px; margin: 0 0 2px; text-align: center; }
+.c { text-align: center; } .r { text-align: right; } .b { font-weight: bold; } .s { font-size: 10px; }
+.big { font-size: 20px; font-weight: bold; } .xl { font-size: 26px; font-weight: bold; }
+hr { border: 0; border-top: 1px dashed #000; margin: 4px 0; }
+table { width: 100%; border-collapse: collapse; } td { vertical-align: top; padding: 1px 0; }
+.row { display: flex; justify-content: space-between; gap: 6px; }
+.note { font-style: italic; }
+.kitem { font-size: 16px; font-weight: bold; margin-top: 4px; }
+.kdeal { font-size: 12px; padding-left: 14px; }
+.knote { font-size: 14px; padding-left: 14px; font-weight: bold; }
+`;
+
+/** Prints HTML through a hidden iframe so the POS screen stays as it is. */
+export function printHtml(body: string, title = 'Print') {
+  const iframe = document.createElement('iframe');
+  iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
+  document.body.appendChild(iframe);
+  const doc = iframe.contentDocument!;
+  doc.open();
+  doc.write(`<!doctype html><html><head><title>${esc(title)}</title><style>${CSS}</style></head><body>${body}</body></html>`);
+  doc.close();
+  const go = () => {
+    try {
+      iframe.contentWindow!.focus();
+      iframe.contentWindow!.print();
+    } finally {
+      setTimeout(() => iframe.remove(), 60_000);
+    }
+  };
+  // Wait for images (logo etc.) before printing.
+  const imgs = Array.from(doc.images);
+  if (!imgs.length) setTimeout(go, 50);
+  else Promise.all(imgs.map((i) => (i.complete ? null : new Promise((r) => { i.onload = i.onerror = r; })))).then(() => setTimeout(go, 50));
+}
+
+function header(s: Settings) {
+  return `<h1>${esc(s.shop_name || 'Restaurant')}</h1>
+  ${s.shop_address ? `<div class="c s">${esc(s.shop_address)}</div>` : ''}
+  <div class="c s">${s.shop_phone ? `Ph: ${esc(s.shop_phone)}` : ''}${s.shop_whatsapp ? ` &nbsp;WhatsApp: ${esc(s.shop_whatsapp)}` : ''}</div>`;
+}
+
+function orderInfo(o: Order) {
+  return `<div class="row"><span class="b">${esc(o.order_no)}</span><span>${esc(fmtDateTime(o.created_at))}</span></div>
+  <div class="row"><span>${esc(TYPE_LABEL[o.type])}${o.table_name ? ' - ' + esc(o.table_name) : ''}</span>${o.guests ? `<span>Guests: ${o.guests}</span>` : ''}</div>
+  ${o.customer_name || o.customer_phone ? `<div>${esc(o.customer_name || '')} ${esc(o.customer_phone || '')}</div>` : ''}
+  ${o.customer_address ? `<div class="s">${esc(o.customer_address)}</div>` : ''}
+  ${o.created_by_name ? `<div class="s">Order by: ${esc(o.created_by_name)}</div>` : ''}`;
+}
+
+function itemsTable(items: OrderItem[]) {
+  return `<table>${items.filter((i) => !i.voided).map((i) => {
+    const deal = parseJson<DealLine[]>(i.deal_items, []);
+    return `<tr><td>${i.qty} x ${esc(i.name)}${deal.length ? `<div class="s">${deal.map((d) => `${d.qty} ${esc(d.name)}`).join(', ')}</div>` : ''}${i.notes ? `<div class="s note">* ${esc(i.notes)}</div>` : ''}</td>
+      <td class="r">${money(i.qty * i.unit_price, false)}</td></tr>`;
+  }).join('')}</table>`;
+}
+
+function totalsBlock(o: Order) {
+  return `<div class="row"><span>Subtotal</span><span>${money(o.subtotal)}</span></div>
+  ${o.discount ? `<div class="row"><span>Discount</span><span>- ${money(o.discount)}</span></div>` : ''}
+  ${o.tax ? `<div class="row"><span>Tax</span><span>${money(o.tax)}</span></div>` : ''}
+  <div class="row big"><span>TOTAL</span><span>${money(o.total)}</span></div>`;
+}
+
+export function printReceipt(o: Order, items: OrderItem[], payments: Payment[], s: Settings) {
+  const pays = payments.map((p) => `<div class="row"><span>${esc(METHOD_LABEL[p.method])}${p.bank_name ? ' (' + esc(p.bank_name) + ')' : ''}</span><span>${money(p.amount)}</span></div>
+    ${p.reference ? `<div class="s">Ref: ${esc(p.reference)}</div>` : ''}
+    ${p.method === 'cash' && p.received ? `<div class="row s"><span>Received ${money(p.received)}</span><span>Change ${money(p.change_amount || 0)}</span></div>` : ''}`).join('');
+  const due = Math.max(0, o.total - o.paid_amount);
+  printHtml(`${header(s)}<hr>${orderInfo(o)}<hr>${itemsTable(items)}<hr>${totalsBlock(o)}<hr>
+    ${pays || ''}
+    ${o.status === 'paid' ? '<div class="c b">PAID</div>' : due > 0 ? `<div class="row b"><span>BALANCE DUE</span><span>${money(due)}</span></div>` : ''}
+    ${o.paid_by_name ? `<div class="s">Cashier: ${esc(o.paid_by_name)}</div>` : ''}
+    <hr><div class="c">${esc(s.receipt_footer || 'Thank you!')}</div><div class="c s">&nbsp;</div>`, `Receipt ${o.order_no}`);
+}
+
+export function printBill(o: Order, items: OrderItem[], s: Settings) {
+  printHtml(`${header(s)}<hr><div class="c b">BILL (NOT PAID)</div>${orderInfo(o)}<hr>${itemsTable(items)}<hr>${totalsBlock(o)}<hr>
+    <div class="c">${esc(s.receipt_footer || '')}</div>`, `Bill ${o.order_no}`);
+}
+
+export function kitchenTicketHtml(t: Ticket) {
+  const items = parseJson<TicketItem[]>(t.items, []);
+  return `<div class="c xl">${esc(TYPE_LABEL[t.type] || t.type).toUpperCase()}</div>
+  ${t.table_name ? `<div class="c xl">${esc(t.table_name)}</div>` : ''}
+  ${t.customer_name ? `<div class="c b">${esc(t.customer_name)}</div>` : ''}
+  <hr><div class="row b"><span>${esc(t.order_no)}${t.batch > 1 ? ` (ADD-ON #${t.batch})` : ''}</span><span>${esc(fmtDateTime(t.created_at))}</span></div>
+  ${t.created_by_name ? `<div class="s">By: ${esc(t.created_by_name)}</div>` : ''}<hr>
+  ${items.map((i) => `<div class="kitem">${i.qty} x ${esc(i.name)}</div>
+    ${(i.deal_items || []).map((d) => `<div class="kdeal">- ${d.qty} ${esc(d.name)}</div>`).join('')}
+    ${i.notes ? `<div class="knote">&gt;&gt; ${esc(i.notes)}</div>` : ''}`).join('')}
+  ${t.notes ? `<hr><div class="knote">NOTE: ${esc(t.notes)}</div>` : ''}<hr><div class="c s">&nbsp;</div>`;
+}
+
+export function printKitchenTicket(t: Ticket) {
+  printHtml(kitchenTicketHtml(t), `KOT ${t.order_no}`);
+}
+
+export function printShiftReport(sh: Shift, sum: ShiftSummary, s: Settings, devicePrefix: string) {
+  const methods = ['cash', 'easypaisa', 'jazzcash', 'bank'];
+  const diff = sh.counted_cash != null ? sh.counted_cash - sum.expectedCash : null;
+  printHtml(`${header(s)}<hr><div class="c big">SHIFT REPORT</div>
+    <div>Cashier: ${esc(sh.user_name)}</div><div>Terminal: ${esc(devicePrefix)}</div>
+    <div>Opened: ${esc(fmtDateTime(sh.opened_at))}</div><div>Closed: ${esc(fmtDateTime(sh.closed_at) || '- (still open)')}</div><hr>
+    <div class="b">Payments by method</div>
+    ${methods.map((m) => `<div class="row"><span>${METHOD_LABEL[m]} (${sum.byMethod[m]?.count || 0})</span><span>${money(sum.byMethod[m]?.total || 0)}</span></div>`).join('')}
+    ${Object.entries(sum.bankBreakdown).map(([b, v]) => `<div class="row s"><span>&nbsp; ${esc(b)}</span><span>${money(v)}</span></div>`).join('')}
+    <div class="row b"><span>Total taken</span><span>${money(sum.totalTaken)}</span></div>
+    <div class="row"><span>Orders paid</span><span>${sum.orders}</span></div><hr>
+    <div class="row"><span>Opening cash</span><span>${money(sh.opening_cash)}</span></div>
+    <div class="row"><span>+ Cash sales</span><span>${money(sum.cashIn)}</span></div>
+    <div class="row b"><span>Expected in drawer</span><span>${money(sum.expectedCash)}</span></div>
+    ${sh.counted_cash != null ? `<div class="row"><span>Counted</span><span>${money(sh.counted_cash)}</span></div>
+      <div class="row b"><span>Difference</span><span>${diff! >= 0 ? '+' : ''}${money(diff)}</span></div>` : ''}
+    ${sh.notes ? `<div class="s">Note: ${esc(sh.notes)}</div>` : ''}<hr><div class="c s">Printed ${esc(fmtDateTime(new Date().toISOString()))}</div>`, 'Shift report');
+}

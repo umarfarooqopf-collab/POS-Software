@@ -1,0 +1,7 @@
+@import "tailwindcss";
+
+html, body, #root { height: 100%; }
+body { -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
+button { touch-action: manipulation; }
+@keyframes flash { 0%, 100% { background-color: #fff7ed; } 50% { background-color: #fed7aa; } }
+.flash-new { animation: flash 1.2s ease-in-out infinite; }
