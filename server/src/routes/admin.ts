@@ -48,12 +48,15 @@ function idParam(req: Request) {
   return id;
 }
 
+/** Only built-in pictures shipped with the app are allowed as URLs. */
+const artUrl = (v: unknown) => (typeof v === 'string' && /^\/menu\/[a-z0-9-]+\.svg$/.test(v) ? v : null);
+
 /* ---------------------------------------------------------------- categories */
 
 function categoryFields(b: any) {
   const name = str(b.name, 100);
   if (!name) throw new HttpError(400, 'Name is required');
-  return { name, sort_order: Math.floor(num(b.sort_order)), image_id: isUuid(b.image_id) ? b.image_id : null, active: bool(b.active ?? 1) };
+  return { name, sort_order: Math.floor(num(b.sort_order)), image_id: isUuid(b.image_id) ? b.image_id : null, image_url: artUrl(b.image_url), active: bool(b.active ?? 1) };
 }
 
 adminRouter.post('/admin/categories', manager, async (req, res) => {
@@ -94,6 +97,7 @@ function productFields(b: any) {
     description: str(b.description, 500) || (dealItems.length ? dealItems.map((d: any) => `${d.qty} ${d.name}`).join(' + ') : null),
     price,
     image_id: isUuid(b.image_id) ? b.image_id : null,
+    image_url: artUrl(b.image_url),
     deal_items: dealItems.length ? JSON.stringify(dealItems) : null,
     active: bool(b.active ?? 1),
     sort_order: Math.floor(num(b.sort_order)),

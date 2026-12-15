@@ -3,7 +3,8 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db, parseJson, type Category, type DealLine, type Product } from '../../lib/db';
 import { api } from '../../lib/api';
 import { syncNow } from '../../lib/sync';
-import { fileToDataUrl, imageUrl } from '../../lib/image';
+import { fileToDataUrl, imageUrl, picture } from '../../lib/image';
+import { MENU_ART } from '../../lib/menuArt';
 import { cls, money } from '../../lib/util';
 import { Badge, Btn, Empty, Field, Modal, inputCls, toast, useBusy } from '../../components/ui';
 
@@ -53,7 +54,7 @@ function Categories() {
         <div className="overflow-hidden rounded-xl bg-white shadow-sm">
           {cats.map((c) => (
             <div key={c.id} className="flex items-center gap-3 border-b px-3 py-2 last:border-0">
-              {c.image_id ? <img src={imageUrl(c.image_id)} className="h-10 w-10 rounded object-cover" alt="" /> : <div className="h-10 w-10 rounded bg-slate-100" />}
+              {picture(c) ? <img src={picture(c)} className="h-10 w-14 rounded object-cover" alt="" /> : <div className="h-10 w-10 rounded bg-slate-100" />}
               <div className="flex-1">
                 <div className="font-bold">{c.name} {!c.active && <Badge color="red">hidden</Badge>}</div>
                 <div className="text-sm text-slate-500">{products.filter((p) => p.category_id === c.id && !p.deleted_at).length} items · order {c.sort_order}</div>
@@ -82,7 +83,7 @@ function CategoryForm({ initial, onClose }: { initial: Partial<Category>; onClos
     <Modal title={f.id ? 'Edit category' : 'New category'} onClose={onClose} footer={<><Btn onClick={onClose}>Cancel</Btn><Btn kind="primary" disabled={busy} onClick={save}>Save</Btn></>}>
       <Field label="Name"><input className={inputCls} value={f.name || ''} onChange={(e) => setF({ ...f, name: e.target.value })} autoFocus /></Field>
       <Field label="Sort order" hint="Lower numbers show first"><input className={inputCls} inputMode="numeric" value={f.sort_order ?? 0} onChange={(e) => setF({ ...f, sort_order: Number(e.target.value) || 0 })} /></Field>
-      <ImageField value={f.image_id ?? null} onChange={(id) => setF({ ...f, image_id: id })} />
+      <ImageField value={f.image_id ?? null} url={f.image_url ?? null} onChange={(id, url) => setF({ ...f, image_id: id, image_url: url })} />
       <label className="flex items-center gap-2"><input type="checkbox" checked={!!f.active} onChange={(e) => setF({ ...f, active: e.target.checked ? 1 : 0 })} /> Visible on POS</label>
     </Modal>
   );
@@ -119,7 +120,7 @@ function Items() {
         <div className="overflow-hidden rounded-xl bg-white shadow-sm">
           {list.map((p) => (
             <div key={p.id} className={cls('flex items-center gap-3 border-b px-3 py-2 last:border-0', !p.active && 'bg-slate-50')}>
-              {p.image_id ? <img src={imageUrl(p.image_id)} className="h-12 w-12 rounded object-cover" alt="" /> : <div className="h-12 w-12 rounded bg-slate-100" />}
+              {picture(p) ? <img src={picture(p)} className="h-12 w-16 rounded object-cover" alt="" /> : <div className="h-12 w-12 rounded bg-slate-100" />}
               <div className="min-w-0 flex-1">
                 <div className="font-bold">{p.name} {p.kind === 'deal' && <Badge color="purple">deal</Badge>} {!p.active && <Badge color="red">unavailable</Badge>}
                   {p.track_stock ? <Badge color={p.stock_qty <= p.low_stock ? 'yellow' : 'slate'}>stock {p.stock_qty}</Badge> : null}</div>
@@ -178,7 +179,7 @@ function ProductForm({ initial, cats, onClose }: { initial: Partial<Product>; ca
           <label className="mb-2 flex items-center gap-2"><input type="checkbox" checked={!!f.active} onChange={(e) => setF({ ...f, active: e.target.checked ? 1 : 0 })} /> Available (shown on POS)</label>
         </div>
         <div>
-          <ImageField value={f.image_id ?? null} onChange={(id) => setF({ ...f, image_id: id })} />
+          <ImageField value={f.image_id ?? null} url={f.image_url ?? null} onChange={(id, url) => setF({ ...f, image_id: id, image_url: url })} />
           {isDeal && (
             <Field label="Included items">
               {lines.map((l, i) => (
@@ -207,25 +208,41 @@ function ProductForm({ initial, cats, onClose }: { initial: Partial<Product>; ca
   );
 }
 
-export function ImageField({ value, onChange }: { value: string | null; onChange: (id: string | null) => void }) {
+export function ImageField({ value, url, onChange }: { value: string | null; url: string | null; onChange: (id: string | null, url: string | null) => void }) {
   const [busy, setBusy] = useState(false);
+  const [gallery, setGallery] = useState(false);
+  const src = value ? imageUrl(value) : url || '';
   return (
-    <Field label="Picture (optional)">
+    <Field label="Picture">
       <div className="flex items-center gap-3">
-        {value ? <img src={imageUrl(value)} className="h-20 w-20 rounded-lg border object-cover" alt="" /> : <div className="flex h-20 w-20 items-center justify-center rounded-lg border-2 border-dashed text-xs text-slate-400">none</div>}
+        {src ? <img src={src} className="h-20 w-28 rounded-lg border object-cover" alt="" /> : <div className="flex h-20 w-28 items-center justify-center rounded-lg border-2 border-dashed text-xs text-slate-400">none</div>}
         <div className="flex flex-col gap-1">
           <label className="cursor-pointer rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold hover:bg-slate-50">
-            {busy ? 'Uploading…' : 'Choose picture'}
+            {busy ? 'Uploading…' : 'Upload photo'}
             <input type="file" accept="image/*" className="hidden" onChange={async (e) => {
               const file = e.target.files?.[0];
               if (!file) return;
               setBusy(true);
-              try { onChange(await uploadImage(file)); } catch (err: any) { toast(err.message, 'error'); } finally { setBusy(false); }
+              try { onChange(await uploadImage(file), url); } catch (err: any) { toast(err.message, 'error'); } finally { setBusy(false); }
             }} />
           </label>
-          {value && <button className="text-sm text-red-600" onClick={() => onChange(null)}>Remove</button>}
+          <button type="button" className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold hover:bg-slate-50" onClick={() => setGallery(!gallery)}>
+            {gallery ? 'Hide built-in pictures' : 'Choose built-in picture'}
+          </button>
+          {src && <button type="button" className="text-sm text-red-600" onClick={() => onChange(null, null)}>Remove picture</button>}
         </div>
       </div>
+      {gallery && (
+        <div className="mt-2 grid max-h-64 grid-cols-3 gap-2 overflow-y-auto rounded-lg border p-2">
+          {MENU_ART.map((a) => (
+            <button type="button" key={a.url} title={a.label} onClick={() => { onChange(null, a.url); setGallery(false); }}
+              className={cls('overflow-hidden rounded border-2 text-left', url === a.url && !value ? 'border-orange-500' : 'border-transparent')}>
+              <img src={a.url} className="h-14 w-full object-cover" alt="" />
+              <div className="truncate px-1 text-[10px] text-slate-600">{a.label}</div>
+            </button>
+          ))}
+        </div>
+      )}
     </Field>
   );
 }

@@ -23,7 +23,7 @@ export interface User extends Synced {
   is_super: number;
 }
 export interface Setting { k: string; v: string; updated_at?: string; deleted_at?: string | null; seq?: number }
-export interface Category extends Synced { id: string; name: string; sort_order: number; image_id: string | null; active: number }
+export interface Category extends Synced { id: string; name: string; sort_order: number; image_id: string | null; image_url?: string | null; active: number }
 export interface DealLine { qty: number; name: string }
 export interface Product extends Synced {
   id: string;
@@ -33,6 +33,7 @@ export interface Product extends Synced {
   description: string | null;
   price: number;
   image_id: string | null;
+  image_url?: string | null; // built-in picture (/menu/*.svg)
   deal_items: string | null; // JSON DealLine[]
   active: number;
   sort_order: number;

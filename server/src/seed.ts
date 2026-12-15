@@ -60,6 +60,32 @@ const deals: { category: string; items: { name: string; price: number; desc: str
   },
 ];
 
+const DRINKS: [string, number][] = [
+  ['Mineral Water 500ml', 60],
+  ['Mineral Water 1.5 Litre', 120],
+  ['Regular Drink 345ml', 100],
+  ['Cold Drink 500ml', 130],
+  ['Cold Drink Can', 150],
+  ['Cold Drink 1 Litre', 200],
+  ['Cold Drink 1.5 Litre', 250],
+  ['Cold Drink 2.25 Litre', 330],
+];
+
+const PRODUCT_ART: Record<string, string> = {
+  'Solo 1': '/menu/solo-1.svg', 'Solo 2': '/menu/solo-2.svg', 'Solo 3': '/menu/solo-3.svg',
+  'Burger 1': '/menu/burger-1.svg', 'Burger 2': '/menu/burger-2.svg', 'Burger 3': '/menu/burger-3.svg',
+  'Combo Deal': '/menu/combo.svg',
+  'Chinese 1': '/menu/chinese-1.svg', 'Chinese 2': '/menu/chinese-2.svg', 'Chinese 3 Special Combo Platter': '/menu/chinese-3.svg',
+  'Pizza 1': '/menu/pizza-1.svg', 'Pizza 2': '/menu/pizza-2.svg', 'Pizza 3': '/menu/pizza-3.svg',
+  'Mineral Water 500ml': '/menu/water-small.svg', 'Mineral Water 1.5 Litre': '/menu/water-large.svg',
+  'Regular Drink 345ml': '/menu/drink-345.svg', 'Cold Drink 500ml': '/menu/drink-500.svg', 'Cold Drink Can': '/menu/drink-can.svg',
+  'Cold Drink 1 Litre': '/menu/drink-1l.svg', 'Cold Drink 1.5 Litre': '/menu/drink-1500.svg', 'Cold Drink 2.25 Litre': '/menu/drink-2250.svg',
+};
+const CATEGORY_ART: Record<string, string> = {
+  'Solo Deals': '/menu/solo-1.svg', 'Burger Deals': '/menu/burger-1.svg', 'Combo Deals': '/menu/combo.svg',
+  'Chinese Deals': '/menu/chinese-1.svg', 'Pizza Deals': '/menu/pizza-1.svg', Drinks: '/menu/drinks.svg',
+};
+
 async function flag(key: string): Promise<boolean> {
   const r = await q('SELECT v FROM settings WHERE k = ?', [key]);
   return r.length > 0;
@@ -121,7 +147,48 @@ export async function runSeed() {
     console.log('[seed] menu deals created');
   }
 
-  // 4. A few starter tables.
+  // 4. Drinks & water (prices are starting values: edit them in Menu).
+  if (!(await flag('_seed_drinks_v1'))) {
+    await withTx(async (c) => {
+      let catId: string;
+      const found = await cq(c, 'SELECT id FROM categories WHERE name = ? AND deleted_at IS NULL', ['Drinks']);
+      if (found.length) catId = found[0].id;
+      else {
+        catId = uuid();
+        await cq(c, 'INSERT INTO categories (id, name, sort_order, active, created_at, updated_at, seq) VALUES (?,?,?,1,?,?,?)',
+          [catId, 'Drinks', 60, t, t, await nextSeq(c)]);
+      }
+      let order = 0;
+      for (const [name, price] of DRINKS) {
+        order += 10;
+        const exists = await cq(c, 'SELECT id FROM products WHERE name = ? AND deleted_at IS NULL', [name]);
+        if (exists.length) continue;
+        await cq(c,
+          `INSERT INTO products (id, category_id, kind, name, price, active, sort_order, created_at, updated_at, seq)
+           VALUES (?,?,'item',?,?,1,?,?,?,?)`, [uuid(), catId, name, price, order, t, t, await nextSeq(c)]);
+      }
+      await cq(c, 'INSERT INTO settings (k, v, created_at, updated_at, seq) VALUES (?,?,?,?,0)', ['_seed_drinks_v1', t, t, t]);
+    });
+    console.log('[seed] drinks created');
+  }
+
+  // 5. Built-in pictures for seeded items that have no picture yet (admins can change them).
+  if (!(await flag('_seed_art_v1'))) {
+    await withTx(async (c) => {
+      for (const [name, url] of Object.entries(PRODUCT_ART)) {
+        await cq(c, 'UPDATE products SET image_url = ?, updated_at = ?, seq = ? WHERE name = ? AND image_url IS NULL AND image_id IS NULL',
+          [url, t, await nextSeq(c), name]);
+      }
+      for (const [name, url] of Object.entries(CATEGORY_ART)) {
+        await cq(c, 'UPDATE categories SET image_url = ?, updated_at = ?, seq = ? WHERE name = ? AND image_url IS NULL AND image_id IS NULL',
+          [url, t, await nextSeq(c), name]);
+      }
+      await cq(c, 'INSERT INTO settings (k, v, created_at, updated_at, seq) VALUES (?,?,?,?,0)', ['_seed_art_v1', t, t, t]);
+    });
+    console.log('[seed] menu pictures set');
+  }
+
+  // 6. A few starter tables.
   if (!(await flag('_seed_tables_v1'))) {
     await withTx(async (c) => {
       const count = (await cq(c, 'SELECT COUNT(*) AS n FROM dining_tables'))[0].n;

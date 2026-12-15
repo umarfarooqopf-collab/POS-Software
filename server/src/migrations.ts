@@ -251,6 +251,15 @@ export const migrations: { name: string; statements: string[] }[] = [
   },
 ];
 
+migrations.push({
+  name: '002_image_url',
+  statements: [
+    // Built-in pictures shipped with the app (/menu/*.svg); an uploaded image_id still wins.
+    `ALTER TABLE products ADD COLUMN image_url VARCHAR(255) NULL`,
+    `ALTER TABLE categories ADD COLUMN image_url VARCHAR(255) NULL`,
+  ],
+});
+
 export interface MigrationStatus {
   ok: boolean;
   applied: string[];

@@ -21,3 +21,5 @@ export function fileToDataUrl(file: File, maxSide = 900, quality = 0.75): Promis
 }
 
 export const imageUrl = (id: string | null | undefined) => (id ? `/api/files/${id}` : '');
+/** Picture for a menu item/category: an uploaded photo wins over a built-in picture. */
+export const picture = (x: { image_id?: string | null; image_url?: string | null }) => (x.image_id ? imageUrl(x.image_id) : x.image_url || '');

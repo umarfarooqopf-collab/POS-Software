@@ -5,7 +5,7 @@ import { db, parseJson, type DealLine, type OrderType, type Product } from '../l
 import { emptyCart, loadCart, saveCart, sendToKitchen, totals, validateCart, voidOrder, type Cart, type CartItem } from '../lib/orders';
 import { useSession, canPay } from '../lib/session';
 import { useOccupiedTables, useSettings } from '../lib/hooks';
-import { imageUrl } from '../lib/image';
+import { picture } from '../lib/image';
 import { printBill } from '../lib/print';
 import { TYPE_LABEL, cls, money, nowIso, uuid } from '../lib/util';
 import { Badge, Btn, Empty, Field, Modal, inputCls, toast, useBusy } from '../components/ui';
@@ -138,8 +138,8 @@ export function PosPage() {
                 return (
                   <button key={p.id} onClick={() => addProduct(p)}
                     className={cls('flex flex-col overflow-hidden rounded-xl border bg-white text-left shadow-sm transition hover:border-orange-400 active:scale-[.98]', out && 'opacity-60')}>
-                    {p.image_id ? (
-                      <img src={imageUrl(p.image_id)} alt="" className="h-24 w-full object-cover" loading="lazy" />
+                    {picture(p) ? (
+                      <img src={picture(p)} alt="" className="h-28 w-full bg-orange-50 object-cover" loading="lazy" />
                     ) : (
                       <div className="flex h-16 w-full items-center justify-center bg-gradient-to-br from-orange-100 to-amber-50 text-2xl font-black text-orange-600">
                         {p.name.slice(0, 2).toUpperCase()}
