@@ -1,3 +1,6 @@
+import type React from 'react';
+import { FALLBACK_PHOTO } from './menuArt';
+
 /** Shrinks a picture on the device (JPEG) so uploads stay small on slow connections. */
 export function fileToDataUrl(file: File, maxSide = 900, quality = 0.75): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -21,5 +24,12 @@ export function fileToDataUrl(file: File, maxSide = 900, quality = 0.75): Promis
 }
 
 export const imageUrl = (id: string | null | undefined) => (id ? `/api/files/${id}` : '');
-/** Picture for a menu item/category: an uploaded photo wins over a built-in picture. */
-export const picture = (x: { image_id?: string | null; image_url?: string | null }) => (x.image_id ? imageUrl(x.image_id) : x.image_url || '');
+/** Picture for a menu item/category: an uploaded photo wins over a built-in photo; never empty. */
+export const picture = (x: { image_id?: string | null; image_url?: string | null }) =>
+  x.image_id ? imageUrl(x.image_id) : x.image_url || FALLBACK_PHOTO;
+
+/** onError handler for menu <img>: a missing or broken picture shows the generic food photo instead. */
+export function imgFallback(e: React.SyntheticEvent<HTMLImageElement>) {
+  const img = e.currentTarget;
+  if (!img.src.endsWith(FALLBACK_PHOTO)) img.src = FALLBACK_PHOTO;
+}

@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useSearchParams } from 'react-router-dom';
-import { db, parseJson, type DealLine, type OrderType, type Product } from '../lib/db';
+import { db, parseJson, type DealLine, type OrderType, type Product, type VariantOption, type Variants } from '../lib/db';
 import { emptyCart, loadCart, saveCart, sendToKitchen, totals, validateCart, voidOrder, type Cart, type CartItem } from '../lib/orders';
 import { useSession, canPay } from '../lib/session';
 import { useOccupiedTables, useSettings } from '../lib/hooks';
-import { picture } from '../lib/image';
+import { imgFallback, picture } from '../lib/image';
+import { haystack, matches, rank } from '../lib/search';
 import { printBill } from '../lib/print';
 import { TYPE_LABEL, cls, money, nowIso, uuid } from '../lib/util';
-import { Badge, Btn, Empty, Field, Modal, inputCls, toast, useBusy } from '../components/ui';
+import { Badge, Btn, Empty, Field, Modal, SearchBox, inputCls, toast, useBusy, useDebounced } from '../components/ui';
 import { PaymentModal } from '../components/PaymentModal';
 
 const CART_KEY = 'pos_cart';
@@ -28,7 +29,8 @@ export function PosPage() {
   const [cart, setCartState] = useState<Cart>(loadSavedCart);
   const [cat, setCat] = useState<string>('all');
   const [search, setSearch] = useState('');
-  const [modal, setModal] = useState<null | 'tables' | 'open' | 'discount' | 'void' | 'customer' | { note: string } | { pay: string }>(null);
+  const [modal, setModal] = useState<null | 'tables' | 'open' | 'discount' | 'void' | 'customer' | { note: string } | { pay: string } | { variant: Product }>(null);
+  const query = useDebounced(search, 150);
   const [showCart, setShowCart] = useState(false);
   const [busy, run] = useBusy();
   const [params, setParams] = useSearchParams();
@@ -51,14 +53,21 @@ export function PosPage() {
   const activeCats = categories.filter((c) => c.active && !c.deleted_at).sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name));
   const activeCatIds = new Set(activeCats.map((c) => c.id));
   const catRank = new Map(activeCats.map((c, i) => [c.id, i]));
-  const visible = useMemo(() => {
-    const s = search.trim().toLowerCase();
-    return products
-      .filter((p) => p.active && !p.deleted_at && (!p.category_id || activeCatIds.has(p.category_id)))
-      .filter((p) => (cat === 'all' ? true : p.category_id === cat))
-      .filter((p) => !s || p.name.toLowerCase().includes(s) || (p.description || '').toLowerCase().includes(s))
-      .sort((a, b) => (catRank.get(a.category_id || '') ?? 999) - (catRank.get(b.category_id || '') ?? 999) || a.sort_order - b.sort_order || a.name.localeCompare(b.name));
-  }, [products, cat, search, categories]);
+  const searching = query.trim() !== '';
+  // Search runs on the menu stored on this device (IndexedDB), so it works offline, over every category.
+  const listFor = (q: string) => {
+    const catName = new Map(activeCats.map((c) => [c.id, c.name]));
+    const byMenuOrder = (a: Product, b: Product) =>
+      (catRank.get(a.category_id || '') ?? 999) - (catRank.get(b.category_id || '') ?? 999) || a.sort_order - b.sort_order || a.name.localeCompare(b.name);
+    const live = products.filter((p) => p.active && !p.deleted_at && (!p.category_id || activeCatIds.has(p.category_id)));
+    if (q.trim()) {
+      return live
+        .filter((p) => matches(haystack(p, catName.get(p.category_id || '') || ''), q))
+        .sort((a, b) => rank(a, q) - rank(b, q) || byMenuOrder(a, b));
+    }
+    return live.filter((p) => (cat === 'all' ? true : p.category_id === cat)).sort(byMenuOrder);
+  };
+  const visible = useMemo(() => listFor(query), [products, cat, query, categories]);
 
   const t = totals(cart, taxRate);
   const live = cart.items.filter((i) => !i.voided);
@@ -66,12 +75,20 @@ export function PosPage() {
   const isExisting = !!cart.order_id;
   const payer = canPay(user.role);
 
-  function addProduct(p: Product) {
+  /** Tapping an item with sizes/options asks which one first. */
+  function tapProduct(p: Product) {
+    if (parseJson<Variants | null>(p.variants ?? null, null)?.options?.length) setModal({ variant: p });
+    else addProduct(p);
+  }
+
+  function addProduct(p: Product, opt?: VariantOption) {
+    const name = opt ? `${p.name} (${opt.name})` : p.name;
+    const price = opt ? opt.price : p.price;
     const items = [...cart.items];
-    const same = items.find((i) => i.product_id === p.id && !i.ticket_id && !i.voided && !i.notes);
+    const same = items.find((i) => i.product_id === p.id && i.name === name && !i.ticket_id && !i.voided && !i.notes);
     if (same) same.qty += 1;
     else items.push({
-      id: uuid(), product_id: p.id, kind: p.kind, name: p.name, qty: 1, unit_price: p.price,
+      id: uuid(), product_id: p.id, kind: p.kind, name, qty: 1, unit_price: price,
       deal_items: p.kind === 'deal' ? parseJson<DealLine[]>(p.deal_items, []) : null, notes: '', voided: 0, ticket_id: null, created_at: nowIso(),
     });
     setCart({ ...cart, items });
@@ -121,35 +138,38 @@ export function PosPage() {
       {/* ------------------------------------------------ menu */}
       <section className="flex min-w-0 flex-1 flex-col">
         <div className="flex gap-2 overflow-x-auto border-b bg-white p-2">
-          <CatBtn active={cat === 'all'} onClick={() => setCat('all')}>All</CatBtn>
-          {activeCats.map((c) => <CatBtn key={c.id} active={cat === c.id} onClick={() => setCat(c.id)}>{c.name}</CatBtn>)}
+          <CatBtn active={!searching && cat === 'all'} onClick={() => { setCat('all'); setSearch(''); }}>All</CatBtn>
+          {activeCats.map((c) => <CatBtn key={c.id} active={!searching && cat === c.id} onClick={() => { setCat(c.id); setSearch(''); }}>{c.name}</CatBtn>)}
         </div>
         <div className="border-b bg-white px-2 pb-2">
-          <input className={inputCls} placeholder="Search menu…" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <SearchBox value={search} onChange={setSearch} placeholder="Search items, deals, categories…"
+            onEnter={() => {
+              // Enter adds the top result for exactly what is typed now (no need to wait for the debounce).
+              const first = search.trim() ? listFor(search)[0] : undefined;
+              if (first) { tapProduct(first); setSearch(''); }
+            }} />
+          {searching && <div className="mt-1 text-xs text-slate-500">{visible.length} result{visible.length === 1 ? '' : 's'} in all categories · Enter adds the first</div>}
         </div>
         <div className="flex-1 overflow-y-auto p-2 pb-24 lg:pb-2">
           {products.length === 0 ? (
             <Empty>Loading menu… (first time needs internet). If it stays empty, check the sync badge.</Empty>
+          ) : visible.length === 0 ? (
+            <Empty>{searching ? <>No items found for “{query.trim()}”. <button className="font-semibold text-sky-700" onClick={() => setSearch('')}>Clear search</button></> : 'No items in this category.'}</Empty>
           ) : (
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
               {visible.map((p) => {
                 const out = p.track_stock && p.stock_qty <= 0;
                 const low = p.track_stock && !out && p.stock_qty <= p.low_stock;
+                const sized = parseJson<Variants | null>(p.variants ?? null, null);
                 return (
-                  <button key={p.id} onClick={() => addProduct(p)}
+                  <button key={p.id} onClick={() => tapProduct(p)}
                     className={cls('flex flex-col overflow-hidden rounded-xl border bg-white text-left shadow-sm transition hover:border-orange-400 active:scale-[.98]', out && 'opacity-60')}>
-                    {picture(p) ? (
-                      <img src={picture(p)} alt="" className="h-28 w-full bg-orange-50 object-cover" loading="lazy" />
-                    ) : (
-                      <div className="flex h-16 w-full items-center justify-center bg-gradient-to-br from-orange-100 to-amber-50 text-2xl font-black text-orange-600">
-                        {p.name.slice(0, 2).toUpperCase()}
-                      </div>
-                    )}
+                    <img src={picture(p)} alt="" onError={imgFallback} className="aspect-[4/3] w-full bg-orange-50 object-cover" loading="lazy" decoding="async" />
                     <div className="flex flex-1 flex-col p-2">
                       <div className="font-bold leading-tight">{p.name}</div>
                       {p.description && <div className="mt-0.5 line-clamp-2 text-xs text-slate-500">{p.description}</div>}
                       <div className="mt-auto flex items-center justify-between pt-1">
-                        <span className="font-black text-orange-700">{money(p.price)}</span>
+                        <span className="font-black text-orange-700">{sized?.options?.length ? <><span className="text-xs font-semibold">from </span>{money(p.price)}</> : money(p.price)}</span>
                         {out ? <Badge color="red">Out</Badge> : low ? <Badge color="yellow">Low {p.stock_qty}</Badge> : null}
                       </div>
                     </div>
@@ -259,6 +279,9 @@ export function PosPage() {
       </aside>
 
       {/* ------------------------------------------------ modals */}
+      {modal && typeof modal === 'object' && 'variant' in modal && (
+        <VariantPicker product={modal.variant} onClose={() => setModal(null)} onPick={(opt) => { addProduct(modal.variant, opt); setModal(null); }} />
+      )}
       {modal === 'tables' && (
         <TablePicker current={cart.table_id} occupied={occupied} onClose={() => setModal(null)}
           onPick={(id, name) => { setCart({ ...cart, table_id: id, table_name: name }); setModal(null); }}
@@ -292,6 +315,24 @@ export function PosPage() {
         <PaymentModal orderId={modal.pay} onClose={() => setModal(null)} onPaid={() => { setCart(emptyCart(cart.type)); setShowCart(false); }} />
       )}
     </div>
+  );
+}
+
+function VariantPicker({ product, onPick, onClose }: { product: Product; onPick: (o: VariantOption) => void; onClose: () => void }) {
+  const v = parseJson<Variants | null>(product.variants ?? null, null);
+  const options = v?.options || [];
+  return (
+    <Modal title={`${product.name}: choose ${(v?.label || 'size').toLowerCase()}`} onClose={onClose}>
+      <div className="grid grid-cols-2 gap-2">
+        {options.map((o, i) => (
+          <button key={o.name} autoFocus={i === 0} onClick={() => onPick(o)}
+            className="rounded-xl border-2 border-orange-200 bg-orange-50 p-4 text-center hover:border-orange-500 focus:border-orange-500 focus:outline-none active:scale-[.98]">
+            <div className="text-lg font-black">{o.name}</div>
+            <div className="font-bold text-orange-700">{money(o.price)}</div>
+          </button>
+        ))}
+      </div>
+    </Modal>
   );
 }
 

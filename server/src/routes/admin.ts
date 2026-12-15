@@ -49,7 +49,20 @@ function idParam(req: Request) {
 }
 
 /** Only built-in pictures shipped with the app are allowed as URLs. */
-const artUrl = (v: unknown) => (typeof v === 'string' && /^\/menu\/[a-z0-9-]+\.svg$/.test(v) ? v : null);
+const artUrl = (v: unknown) => (typeof v === 'string' && /^\/menu\/[a-z0-9-]+\.(svg|webp|jpg|png)$/.test(v) ? v : null);
+
+/** Sizes / options: {label, options:[{name, price}]} or null. Accepts an object or its JSON string. */
+function variantsJson(v: unknown): string | null {
+  let o: any = v;
+  if (typeof o === 'string') { try { o = JSON.parse(o); } catch { return null; } }
+  if (!o || !Array.isArray(o.options)) return null;
+  const options = o.options
+    .map((x: any) => ({ name: str(x?.name, 40), price: money(num(x?.price, NaN)) }))
+    .filter((x: any) => x.name && Number.isFinite(x.price) && x.price >= 0)
+    .slice(0, 12);
+  if (options.length < 2) return null;
+  return JSON.stringify({ label: str(o.label, 30) || 'Size', options });
+}
 
 /* ---------------------------------------------------------------- categories */
 
@@ -84,9 +97,11 @@ adminRouter.delete('/admin/categories/:id', manager, async (req, res) => {
 function productFields(b: any) {
   const name = str(b.name, 120);
   if (!name) throw new HttpError(400, 'Name is required');
-  const price = money(num(b.price, NaN));
-  if (!Number.isFinite(price) || price < 0) throw new HttpError(400, 'Price must be 0 or more');
   const kind = b.kind === 'deal' ? 'deal' : 'item';
+  const variants = kind === 'item' ? variantsJson(b.variants) : null;
+  // With sizes, the card shows the cheapest one ("from Rs ...").
+  const price = variants ? Math.min(...JSON.parse(variants).options.map((o: any) => o.price)) : money(num(b.price, NaN));
+  if (!Number.isFinite(price) || price < 0) throw new HttpError(400, 'Price must be 0 or more');
   const dealItems = kind === 'deal' && Array.isArray(b.deal_items)
     ? b.deal_items.map((d: any) => ({ qty: Math.max(1, num(d.qty, 1)), name: str(d.name, 100) })).filter((d: any) => d.name)
     : [];
@@ -99,6 +114,7 @@ function productFields(b: any) {
     image_id: isUuid(b.image_id) ? b.image_id : null,
     image_url: artUrl(b.image_url),
     deal_items: dealItems.length ? JSON.stringify(dealItems) : null,
+    variants,
     active: bool(b.active ?? 1),
     sort_order: Math.floor(num(b.sort_order)),
     track_stock: bool(b.track_stock),

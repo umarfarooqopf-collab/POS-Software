@@ -5,7 +5,7 @@ import { syncNow } from '../../lib/sync';
 import { Btn, Field, inputCls, toast, useBusy } from '../../components/ui';
 
 const FIELDS: { k: string; label: string; hint?: string; textarea?: boolean }[] = [
-  { k: 'shop_name', label: 'Shop name (receipt header)' },
+  { k: 'shop_name', label: 'Brand / shop name (header and receipts)' },
   { k: 'shop_address', label: 'Address', textarea: true },
   { k: 'shop_phone', label: 'Phone' },
   { k: 'shop_whatsapp', label: 'WhatsApp' },

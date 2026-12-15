@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db, parseJson, type Category, type DealLine, type Product } from '../../lib/db';
+import { db, parseJson, type Category, type DealLine, type Product, type Variants } from '../../lib/db';
 import { api } from '../../lib/api';
 import { syncNow } from '../../lib/sync';
-import { fileToDataUrl, imageUrl, picture } from '../../lib/image';
+import { fileToDataUrl, imageUrl, imgFallback, picture } from '../../lib/image';
+import { haystack, matches, rank } from '../../lib/search';
 import { MENU_ART } from '../../lib/menuArt';
 import { cls, money } from '../../lib/util';
-import { Badge, Btn, Empty, Field, Modal, inputCls, toast, useBusy } from '../../components/ui';
+import { Badge, Btn, Empty, Field, Modal, SearchBox, inputCls, toast, useBusy, useDebounced } from '../../components/ui';
 
 /** Admin edits go straight to the server (they need internet), then sync refreshes every terminal. */
 export async function adminSave(path: string, method: 'POST' | 'PUT' | 'DELETE', body?: any) {
@@ -54,7 +55,7 @@ function Categories() {
         <div className="overflow-hidden rounded-xl bg-white shadow-sm">
           {cats.map((c) => (
             <div key={c.id} className="flex items-center gap-3 border-b px-3 py-2 last:border-0">
-              {picture(c) ? <img src={picture(c)} className="h-10 w-14 rounded object-cover" alt="" /> : <div className="h-10 w-10 rounded bg-slate-100" />}
+              <img src={picture(c)} onError={imgFallback} className="h-10 w-14 rounded object-cover" alt="" loading="lazy" />
               <div className="flex-1">
                 <div className="font-bold">{c.name} {!c.active && <Badge color="red">hidden</Badge>}</div>
                 <div className="text-sm text-slate-500">{products.filter((p) => p.category_id === c.id && !p.deleted_at).length} items · order {c.sort_order}</div>
@@ -95,14 +96,21 @@ function Items() {
   const cats = useCats();
   const products = useLiveQuery(() => db.products.toArray(), [], []);
   const [cat, setCat] = useState('all');
-  const [q, setQ] = useState('');
+  const [search, setSearch] = useState('');
+  const q = useDebounced(search, 150);
   const [edit, setEdit] = useState<Partial<Product> | null>(null);
   const [busy, run] = useBusy();
-  const list = products
-    .filter((p) => !p.deleted_at && (cat === 'all' || p.category_id === cat || (cat === 'none' && !p.category_id)))
-    .filter((p) => !q || p.name.toLowerCase().includes(q.toLowerCase()))
-    .sort((a, b) => (a.category_id || '').localeCompare(b.category_id || '') || a.sort_order - b.sort_order);
   const catName = (id: string | null) => cats.find((c) => c.id === id)?.name || 'No category';
+  const catRank = new Map(cats.map((c, i) => [c.id, i]));
+  const byMenuOrder = (a: Product, b: Product) =>
+    (catRank.get(a.category_id || '') ?? 999) - (catRank.get(b.category_id || '') ?? 999) || a.sort_order - b.sort_order || a.name.localeCompare(b.name);
+  // Searching looks in every category (name, category, description, deal contents).
+  const list = products
+    .filter((p) => !p.deleted_at)
+    .filter((p) => (q.trim()
+      ? matches(haystack(p, catName(p.category_id)), q)
+      : cat === 'all' || p.category_id === cat || (cat === 'none' && !p.category_id)))
+    .sort((a, b) => (q.trim() ? rank(a, q) - rank(b, q) : 0) || byMenuOrder(a, b));
 
   return (
     <>
@@ -114,20 +122,22 @@ function Items() {
           {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           <option value="none">No category</option>
         </select>
-        <input className={cls(inputCls, 'max-w-xs')} placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} />
+        <SearchBox className="w-full max-w-sm" value={search} onChange={setSearch} placeholder="Search all items and deals…"
+          onEnter={() => { const first = list[0]; if (first && search === q) setEdit(first); }} />
       </div>
-      {list.length === 0 ? <Empty>No items here.</Empty> : (
+      {q.trim() && <p className="mb-2 text-sm text-slate-500">{list.length} result{list.length === 1 ? '' : 's'} in all categories · Enter opens the first</p>}
+      {list.length === 0 ? <Empty>{q.trim() ? <>No items found. <button className="font-semibold text-sky-700" onClick={() => setSearch('')}>Clear search</button></> : 'No items here.'}</Empty> : (
         <div className="overflow-hidden rounded-xl bg-white shadow-sm">
           {list.map((p) => (
             <div key={p.id} className={cls('flex items-center gap-3 border-b px-3 py-2 last:border-0', !p.active && 'bg-slate-50')}>
-              {picture(p) ? <img src={picture(p)} className="h-12 w-16 rounded object-cover" alt="" /> : <div className="h-12 w-12 rounded bg-slate-100" />}
+              <img src={picture(p)} onError={imgFallback} className="h-12 w-16 rounded object-cover" alt="" loading="lazy" />
               <div className="min-w-0 flex-1">
                 <div className="font-bold">{p.name} {p.kind === 'deal' && <Badge color="purple">deal</Badge>} {!p.active && <Badge color="red">unavailable</Badge>}
                   {p.track_stock ? <Badge color={p.stock_qty <= p.low_stock ? 'yellow' : 'slate'}>stock {p.stock_qty}</Badge> : null}</div>
-                <div className="truncate text-sm text-slate-500">{catName(p.category_id)} · {p.description}</div>
+                <div className="truncate text-sm text-slate-500">{catName(p.category_id)}{p.description ? ` · ${p.description}` : ''}{variantText(p)}</div>
               </div>
               <div className="w-24 text-right font-black">{money(p.price)}</div>
-              <Btn disabled={busy} onClick={() => run(() => adminSave(`/admin/products/${p.id}`, 'PUT', { ...p, deal_items: parseJson(p.deal_items, []), active: p.active ? 0 : 1 }))}>
+              <Btn disabled={busy} onClick={() => run(() => adminSave(`/admin/products/${p.id}`, 'PUT', { ...p, deal_items: parseJson(p.deal_items, []), variants: parseJson(p.variants ?? null, null), active: p.active ? 0 : 1 }))}>
                 {p.active ? 'Disable' : 'Enable'}
               </Btn>
               <Btn onClick={() => setEdit(p)}>Edit</Btn>
@@ -141,13 +151,29 @@ function Items() {
   );
 }
 
+function variantText(p: Product) {
+  const v = parseJson<Variants | null>(p.variants ?? null, null);
+  return v?.options?.length ? ` · ${v.label}: ${v.options.map((o) => `${o.name} ${o.price}`).join(' / ')}` : '';
+}
+
+type VRow = { name: string; price: string };
+
 function ProductForm({ initial, cats, onClose }: { initial: Partial<Product>; cats: Category[]; onClose: () => void }) {
   const [f, setF] = useState<Partial<Product>>(initial);
   const [lines, setLines] = useState<DealLine[]>(parseJson<DealLine[]>(initial.deal_items ?? null, []));
+  const v0 = parseJson<Variants | null>(initial.variants ?? null, null);
+  const [vLabel, setVLabel] = useState(v0?.label || 'Size');
+  const [vRows, setVRows] = useState<VRow[]>((v0?.options || []).map((o) => ({ name: o.name, price: String(o.price) })));
   const [busy, run] = useBusy();
   const isDeal = f.kind === 'deal';
+  const hasSizes = !isDeal && vRows.length > 0;
   const save = () => run(async () => {
-    const body = { ...f, deal_items: isDeal ? lines.filter((l) => l.name.trim()) : [] };
+    const options = vRows.filter((r) => r.name.trim()).map((r) => ({ name: r.name.trim(), price: Number(r.price) }));
+    if (hasSizes) {
+      if (options.length < 2) throw new Error('Add at least 2 sizes/options, or remove them all');
+      if (options.some((o) => !Number.isFinite(o.price) || o.price < 0)) throw new Error('Every size/option needs a price');
+    }
+    const body = { ...f, deal_items: isDeal ? lines.filter((l) => l.name.trim()) : [], variants: hasSizes ? { label: vLabel.trim() || 'Size', options } : null };
     if (isDeal && !body.deal_items.length) throw new Error('A deal needs at least one included item');
     await adminSave(f.id ? `/admin/products/${f.id}` : '/admin/products', f.id ? 'PUT' : 'POST', body);
     toast('Saved', 'success');
@@ -165,7 +191,24 @@ function ProductForm({ initial, cats, onClose }: { initial: Partial<Product>; ca
             </div>
           </Field>
           <Field label="Name"><input className={inputCls} value={f.name || ''} onChange={(e) => setF({ ...f, name: e.target.value })} autoFocus /></Field>
-          <Field label="Price (Rs)"><input className={inputCls} inputMode="decimal" value={f.price ?? ''} onChange={(e) => setF({ ...f, price: e.target.value as any })} /></Field>
+          {hasSizes
+            ? <p className="mb-3 rounded-lg bg-orange-50 p-2 text-sm text-orange-800">Price comes from the sizes/options below (the POS asks which one).</p>
+            : <Field label="Price (Rs)"><input className={inputCls} inputMode="decimal" value={f.price ?? ''} onChange={(e) => setF({ ...f, price: e.target.value as any })} /></Field>}
+          {!isDeal && (
+            <Field label="Sizes / options (optional)" hint="e.g. Small / Medium / Large, or a sauce choice. The cashier must pick one.">
+              {vRows.length > 0 && (
+                <input className={cls(inputCls, 'mb-2')} placeholder="Ask for… (e.g. Size, Sauce)" value={vLabel} onChange={(e) => setVLabel(e.target.value)} />
+              )}
+              {vRows.map((r, i) => (
+                <div key={i} className="mb-2 flex gap-2">
+                  <input className={inputCls} placeholder="e.g. Large" value={r.name} onChange={(e) => setVRows(vRows.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
+                  <input className={cls(inputCls, 'w-28')} inputMode="decimal" placeholder="Price" value={r.price} onChange={(e) => setVRows(vRows.map((x, j) => (j === i ? { ...x, price: e.target.value } : x)))} />
+                  <Btn kind="ghost" onClick={() => setVRows(vRows.filter((_, j) => j !== i))}>✕</Btn>
+                </div>
+              ))}
+              <Btn onClick={() => setVRows(vRows.length ? [...vRows, { name: '', price: '' }] : [{ name: '', price: String(f.price ?? '') }, { name: '', price: '' }])}>+ Add size / option</Btn>
+            </Field>
+          )}
           <Field label="Category">
             <select className={inputCls} value={f.category_id || ''} onChange={(e) => setF({ ...f, category_id: e.target.value || null })}>
               <option value="">No category</option>
@@ -176,7 +219,7 @@ function ProductForm({ initial, cats, onClose }: { initial: Partial<Product>; ca
             <input className={inputCls} value={f.description || ''} onChange={(e) => setF({ ...f, description: e.target.value })} />
           </Field>
           <Field label="Sort order"><input className={inputCls} inputMode="numeric" value={f.sort_order ?? 0} onChange={(e) => setF({ ...f, sort_order: Number(e.target.value) || 0 })} /></Field>
-          <label className="mb-2 flex items-center gap-2"><input type="checkbox" checked={!!f.active} onChange={(e) => setF({ ...f, active: e.target.checked ? 1 : 0 })} /> Available (shown on POS)</label>
+          <label className="mb-2 flex items-center gap-2"><input type="checkbox" checked={!!f.active} onChange={(e) => setF({ ...f, active: e.target.checked ? 1 : 0 })} /> Active (shown on POS)</label>
         </div>
         <div>
           <ImageField value={f.image_id ?? null} url={f.image_url ?? null} onChange={(id, url) => setF({ ...f, image_id: id, image_url: url })} />
@@ -213,12 +256,12 @@ export function ImageField({ value, url, onChange }: { value: string | null; url
   const [gallery, setGallery] = useState(false);
   const src = value ? imageUrl(value) : url || '';
   return (
-    <Field label="Picture">
+    <Field label="Photo" hint={src ? undefined : 'No photo chosen: the POS shows a generic food photo.'}>
       <div className="flex items-center gap-3">
-        {src ? <img src={src} className="h-20 w-28 rounded-lg border object-cover" alt="" /> : <div className="flex h-20 w-28 items-center justify-center rounded-lg border-2 border-dashed text-xs text-slate-400">none</div>}
+        <img src={src || picture({})} onError={imgFallback} className={cls('h-20 w-28 rounded-lg border object-cover', !src && 'opacity-50')} alt="" />
         <div className="flex flex-col gap-1">
           <label className="cursor-pointer rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold hover:bg-slate-50">
-            {busy ? 'Uploading…' : 'Upload photo'}
+            {busy ? 'Uploading…' : src ? 'Upload new photo (replaces)' : 'Upload photo'}
             <input type="file" accept="image/*" className="hidden" onChange={async (e) => {
               const file = e.target.files?.[0];
               if (!file) return;
@@ -227,9 +270,9 @@ export function ImageField({ value, url, onChange }: { value: string | null; url
             }} />
           </label>
           <button type="button" className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold hover:bg-slate-50" onClick={() => setGallery(!gallery)}>
-            {gallery ? 'Hide built-in pictures' : 'Choose built-in picture'}
+            {gallery ? 'Hide built-in photos' : 'Choose built-in photo'}
           </button>
-          {src && <button type="button" className="text-sm text-red-600" onClick={() => onChange(null, null)}>Remove picture</button>}
+          {src && <button type="button" className="text-sm text-red-600" onClick={() => onChange(null, null)}>Remove photo</button>}
         </div>
       </div>
       {gallery && (
@@ -237,7 +280,7 @@ export function ImageField({ value, url, onChange }: { value: string | null; url
           {MENU_ART.map((a) => (
             <button type="button" key={a.url} title={a.label} onClick={() => { onChange(null, a.url); setGallery(false); }}
               className={cls('overflow-hidden rounded border-2 text-left', url === a.url && !value ? 'border-orange-500' : 'border-transparent')}>
-              <img src={a.url} className="h-14 w-full object-cover" alt="" />
+              <img src={a.url} className="h-14 w-full object-cover" alt="" loading="lazy" />
               <div className="truncate px-1 text-[10px] text-slate-600">{a.label}</div>
             </button>
           ))}

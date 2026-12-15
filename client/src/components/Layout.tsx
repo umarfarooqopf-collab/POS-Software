@@ -5,11 +5,13 @@ import { ROLE_LABEL, cls } from '../lib/util';
 import { SyncBadge } from './SyncBadge';
 import { ReadyNotifier } from './ReadyNotifier';
 import { useSync } from '../lib/sync';
+import { useSettings } from '../lib/hooks';
 
 export function Layout() {
   const user = useSession()!;
   const nav = useNavigate();
   const sync = useSync();
+  const brand = useSettings().shop_name || 'Brittian Bite Fast Food';
   const r = user.role;
   const links: [string, string][] = [];
   if (r !== 'kitchen') links.push(['/pos', 'POS'], ['/orders', 'Orders']);
@@ -22,7 +24,7 @@ export function Layout() {
   return (
     <div className="flex h-dvh flex-col">
       <header className="flex items-center gap-2 bg-slate-900 px-2 py-1.5 text-white">
-        <div className="mr-1 rounded bg-orange-600 px-2 py-1 text-sm font-black">POS</div>
+        <div className="mr-1 max-w-[9rem] truncate rounded bg-orange-600 px-2 py-1 text-sm font-black leading-tight sm:max-w-[14rem]" title={brand}>{brand}</div>
         <nav className="flex flex-1 gap-1 overflow-x-auto">
           {links.map(([to, label]) => (
             <NavLink key={to} to={to}

@@ -260,6 +260,14 @@ migrations.push({
   ],
 });
 
+migrations.push({
+  name: '003_variants',
+  statements: [
+    // JSON {"label":"Size","options":[{"name":"Small","price":549},...]}: the POS asks which one when the item is tapped.
+    `ALTER TABLE products ADD COLUMN variants TEXT NULL`,
+  ],
+});
+
 export interface MigrationStatus {
   ok: boolean;
   applied: string[];

@@ -25,6 +25,8 @@ export interface User extends Synced {
 export interface Setting { k: string; v: string; updated_at?: string; deleted_at?: string | null; seq?: number }
 export interface Category extends Synced { id: string; name: string; sort_order: number; image_id: string | null; image_url?: string | null; active: number }
 export interface DealLine { qty: number; name: string }
+export interface VariantOption { name: string; price: number }
+export interface Variants { label: string; options: VariantOption[] }
 export interface Product extends Synced {
   id: string;
   category_id: string | null;
@@ -33,8 +35,9 @@ export interface Product extends Synced {
   description: string | null;
   price: number;
   image_id: string | null;
-  image_url?: string | null; // built-in picture (/menu/*.svg)
+  image_url?: string | null; // built-in photo (/menu/*.webp)
   deal_items: string | null; // JSON DealLine[]
+  variants?: string | null; // JSON Variants: the POS asks which one when tapped
   active: number;
   sort_order: number;
   track_stock: number;

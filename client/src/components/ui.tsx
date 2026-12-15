@@ -99,3 +99,35 @@ export function useBusy() {
 export function Empty({ children }: { children: ReactNode }) {
   return <div className="rounded-xl border-2 border-dashed border-slate-200 p-8 text-center text-slate-500">{children}</div>;
 }
+
+/** Value that follows `value` after `ms` of no changes (typing stays smooth on slow tablets). */
+export function useDebounced<T>(value: T, ms = 150): T {
+  const [v, setV] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setV(value), ms);
+    return () => clearTimeout(t);
+  }, [value, ms]);
+  return v;
+}
+
+/** Search input with a clear (x) button. Enter calls onEnter; Escape clears. */
+export function SearchBox({ value, onChange, onEnter, placeholder = 'Search…', className }: {
+  value: string; onChange: (v: string) => void; onEnter?: () => void; placeholder?: string; className?: string;
+}) {
+  return (
+    <div className={`relative ${className || ''}`}>
+      <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">⌕</span>
+      <input type="search" className={`${inputCls} pl-8 pr-10 [&::-webkit-search-cancel-button]:hidden`} placeholder={placeholder} value={value}
+        autoComplete="off" spellCheck={false} enterKeyHint="go"
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') { e.preventDefault(); onEnter?.(); }
+          if (e.key === 'Escape') onChange('');
+        }} />
+      {value && (
+        <button type="button" aria-label="Clear search" onClick={() => onChange('')}
+          className="absolute right-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full bg-slate-200 text-sm font-bold text-slate-600 hover:bg-slate-300">✕</button>
+      )}
+    </div>
+  );
+}

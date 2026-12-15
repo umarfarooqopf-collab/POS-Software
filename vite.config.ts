@@ -23,7 +23,7 @@ export default defineConfig({
       injectRegister: false,
       includeAssets: ['icon.svg', 'icon-192.png', 'icon-512.png'],
       manifest: {
-        name: 'Restaurant POS',
+        name: 'Brittian Bite POS',
         short_name: 'POS',
         description: 'Offline-first restaurant point of sale',
         start_url: '/',
@@ -39,7 +39,8 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2,mp3}'],
+        // Menu photos (/menu/*.webp, ~5 MB) are precached so every terminal shows them offline.
+        globPatterns: ['**/*.{js,css,html,svg,png,webp,ico,woff2,mp3}'],
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api\//],
         cleanupOutdatedCaches: true,
