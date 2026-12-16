@@ -1,4 +1,5 @@
 import { getDeviceId } from './device';
+import { API_BASE } from './native';
 
 export class ApiError extends Error {
   constructor(message: string, public status: number, public network = false) {
@@ -18,7 +19,7 @@ export async function api<T = any>(
   const token = opts.token !== undefined ? opts.token : tokenGetter();
   let res: Response;
   try {
-    res = await fetch(`/api${path}`, {
+    res = await fetch(`${API_BASE}${path}`, {
       method: opts.method || (opts.body !== undefined ? 'POST' : 'GET'),
       headers: {
         'Content-Type': 'application/json',

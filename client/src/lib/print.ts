@@ -1,6 +1,7 @@
 import { parseJson, type DealLine, type Order, type OrderItem, type Payment, type Shift, type Ticket, type TicketItem } from './db';
 import type { ShiftSummary } from './orders';
 import { fmtDateTime, METHOD_LABEL, money, TYPE_LABEL } from './util';
+import { isNativeApp, nativePrint } from './native';
 import { BUILTIN_LOGO, LOGO_PRINT_MM, receiptLogoUrl, type Paper } from './receiptLogo';
 
 type Settings = Record<string, string>;
@@ -49,6 +50,12 @@ export function creditFooter(s: Settings) {
 
 
 export function printHtml(body: string, title = 'Print', paper: Paper = '80') {
+  // Android app: the WebView has no window.print(); Android's own print dialog is used instead.
+  if (isNativeApp()) {
+    nativePrint(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>${css(paper)}</style></head><body>${body}</body></html>`, title, paper)
+      .catch((e) => alert(e?.message || 'Could not print'));
+    return;
+  }
   const iframe = document.createElement('iframe');
   iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
   document.body.appendChild(iframe);

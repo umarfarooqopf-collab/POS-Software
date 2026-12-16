@@ -1,3 +1,5 @@
+import { isNativeApp, nativeShareFile } from './native';
+
 export function uuid(): string {
   if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
   // Fallback for old browsers / non-HTTPS.
@@ -48,6 +50,8 @@ export function cls(...c: (string | number | false | null | undefined)[]) {
 }
 
 export function downloadFile(name: string, content: string, type = 'text/plain') {
+  // Android app: the WebView cannot download, so the file goes to Android's share sheet instead.
+  if (isNativeApp()) { nativeShareFile(name, content, type).catch((e) => alert(e?.message || 'Could not share the file')); return; }
   const blob = new Blob([content], { type });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);

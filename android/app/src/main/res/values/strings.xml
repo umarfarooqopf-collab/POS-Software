@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Brittian Bite POS</string>
+    <string name="title_activity_main">Brittian Bite POS</string>
+    <string name="package_name">com.mediumminds.brittianbite</string>
+    <string name="custom_url_scheme">com.mediumminds.brittianbite</string>
+</resources>

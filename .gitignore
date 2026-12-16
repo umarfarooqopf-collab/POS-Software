@@ -3,3 +3,13 @@ dist/
 .env
 *.log
 *.zip
+
+# Android app (Capacitor): build output, local SDK path, signing keys and app packages
+android/app/build
+android/.gradle
+android/local.properties
+android/app/src/main/assets/public
+*.apk
+*.aab
+*.keystore
+*.jks

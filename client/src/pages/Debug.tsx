@@ -7,6 +7,7 @@ import { getDeviceId, getPrefix } from '../lib/device';
 import { useSession } from '../lib/session';
 import { resetCursor, syncNow, useSync, refreshCounts } from '../lib/sync';
 import { downloadFile, fmtDateTime } from '../lib/util';
+import { API_BASE } from '../lib/native';
 import { Badge, Btn, toast } from '../components/ui';
 
 export function DebugPage() {
@@ -24,7 +25,7 @@ export function DebugPage() {
   async function loadHealth() {
     setHealthErr('');
     try {
-      const r = await fetch('/api/health', { cache: 'no-store' });
+      const r = await fetch(`${API_BASE}/health`, { cache: 'no-store' });
       setHealth(await r.json());
     } catch (e: any) {
       setHealth(null);

@@ -5,7 +5,8 @@
  * (The app is a single JS bundle, so a running page never needs files from the new version.)
  */
 export function registerServiceWorker() {
-  if (!('serviceWorker' in navigator) || import.meta.env.DEV) return;
+  // The Android app bundles every file itself, so it needs no service worker.
+  if (!('serviceWorker' in navigator) || import.meta.env.DEV || import.meta.env.MODE === 'android') return;
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js', { scope: '/' }).then((reg) => {
       // Look for a new version every 10 minutes and when the tablet comes back online.

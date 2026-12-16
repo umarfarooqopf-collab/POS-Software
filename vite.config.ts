@@ -6,10 +6,14 @@ import fs from 'node:fs';
 
 const pkg = JSON.parse(fs.readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
 
-export default defineConfig({
+// `vite build --mode android` (npm run build:android) makes the copy bundled in the Android app: it goes to dist/android,
+// reads VITE_API_BASE from client/.env.android and has no service worker. The normal web build is unchanged.
+export default defineConfig(({ mode }) => {
+const android = mode === 'android';
+return {
   root: 'client',
   publicDir: 'public',
-  build: { outDir: '../dist/client', emptyOutDir: true, chunkSizeWarningLimit: 1500 },
+  build: { outDir: android ? '../dist/android' : '../dist/client', emptyOutDir: true, chunkSizeWarningLimit: 1500 },
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
     __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
@@ -18,7 +22,9 @@ export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
-    VitePWA({
+    // Android app: let Capacitor keep the page clear of the status and navigation bars.
+    android && { name: 'android-viewport', transformIndexHtml: (html: string) => html.replace(', viewport-fit=cover', '') },
+    !android && VitePWA({
       registerType: 'autoUpdate', // silent updates; registered by client/src/lib/swUpdate.ts, which never reloads the page
       injectRegister: false,
       includeAssets: ['icon.svg', 'icon-192.png', 'icon-512.png'],
@@ -58,4 +64,5 @@ export default defineConfig({
       },
     }),
   ],
+};
 });

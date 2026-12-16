@@ -13,7 +13,10 @@
     "build:client": "vite build",
     "build:server": "esbuild server/src/index.ts --bundle --platform=node --target=node18 --format=cjs --packages=external --outfile=dist/server.cjs",
     "start": "node server.js",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p server/tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p server/tsconfig.json --noEmit",
+    "build:android": "vite build --mode android",
+    "android:sync": "npm run build:android && cap sync android",
+    "android:open": "cap open android"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.5",
@@ -40,5 +43,10 @@
     "typescript": "^7.0.2",
     "vite": "^8.4.3",
     "vite-plugin-pwa": "^2.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/cli": "^9.2.0",
+    "@capacitor/core": "^9.2.0"
   }
 }

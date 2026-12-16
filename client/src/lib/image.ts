@@ -1,5 +1,6 @@
 import type React from 'react';
 import { FALLBACK_PHOTO } from './menuArt';
+import { API_BASE } from './native';
 
 /** Shrinks a picture on the device (JPEG) so uploads stay small on slow connections. */
 export function fileToDataUrl(file: File, maxSide = 900, quality = 0.75): Promise<string> {
@@ -23,7 +24,7 @@ export function fileToDataUrl(file: File, maxSide = 900, quality = 0.75): Promis
   });
 }
 
-export const imageUrl = (id: string | null | undefined) => (id ? `/api/files/${id}` : '');
+export const imageUrl = (id: string | null | undefined) => (id ? `${API_BASE}/files/${id}` : '');
 /** Picture for a menu item/category: an uploaded photo wins over a built-in photo; never empty. */
 export const picture = (x: { image_id?: string | null; image_url?: string | null }) =>
   x.image_id ? imageUrl(x.image_id) : x.image_url || FALLBACK_PHOTO;

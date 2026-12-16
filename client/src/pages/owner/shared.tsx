@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { api, ApiError } from '../../lib/api';
 import { forceLogout, getSession } from '../../lib/session';
 import { cls, downloadFile } from '../../lib/util';
+import { isNativeApp, nativePrint } from '../../lib/native';
 
 /* ---------- refresh + "last updated" shared by all owner tabs ---------- */
 
@@ -209,6 +210,12 @@ export async function shareCsv(name: string, csv: string) {
  * where printing a hidden frame is unreliable). Choose "Save as PDF" in the print dialog.
  */
 export function printPdf(title: string, html: string) {
+  // Android app: Android's print dialog (choose "Save as PDF"), with the same A4 styles as the web print.
+  if (isNativeApp()) {
+    nativePrint(`<!doctype html><html><head><meta charset="utf-8"><title>${escHtml(title)}</title><style>${PDF_CSS}</style></head><body><div id="owner-print">${html}</div></body></html>`, title)
+      .catch((e) => alert(e?.message || 'Could not print'));
+    return;
+  }
   const old = document.getElementById('owner-print');
   old?.remove();
   const div = document.createElement('div');
@@ -224,3 +231,10 @@ export function printPdf(title: string, html: string) {
 }
 
 export const escHtml = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+
+/** A4 report styles for the Android app's print view (same look as the web print styles in index.css). */
+const PDF_CSS = `body{margin:0;font:12pt/1.4 system-ui,sans-serif;color:#000}
+#owner-print h1{font-size:18pt;margin:0 0 2pt}#owner-print h2{font-size:13pt;margin:0 0 10pt;font-weight:600}
+#owner-print h3{font-size:12pt;margin:12pt 0 4pt;border-bottom:1px solid #000}#owner-print table{width:100%;border-collapse:collapse}
+#owner-print td{padding:2pt 0;border-bottom:1px solid #ddd;vertical-align:top}#owner-print .r{text-align:right;white-space:nowrap;padding-left:8pt}
+#owner-print .b td{font-weight:700;font-size:13pt}#owner-print .s{margin-top:14pt;font-size:9pt;color:#555}@page{margin:14mm}`;

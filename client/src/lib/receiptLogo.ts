@@ -4,6 +4,8 @@
  * (/api/files/<id>) is cached by the service worker the first time it loads (see warmReceiptLogo).
  */
 
+import { API_BASE } from './native';
+
 export type Paper = '58' | '80';
 type Settings = Record<string, string>;
 
@@ -20,7 +22,7 @@ export const LOGO_PRINT_MM: Record<Paper, number> = { '80': 30, '58': 21 };
 /** Logo picture for this paper width: an uploaded replacement wins over the built-in file. */
 export function receiptLogoUrl(s: Settings, paper: Paper): string {
   const id = (s[LOGO_SETTING[paper]] || '').trim();
-  return id ? `/api/files/${id}` : BUILTIN_LOGO[paper];
+  return id ? `${API_BASE}/files/${id}` : BUILTIN_LOGO[paper];
 }
 
 /** Load the logo once in the background so the service worker has it for offline printing. */

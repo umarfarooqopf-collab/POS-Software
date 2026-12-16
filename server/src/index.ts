@@ -19,6 +19,22 @@ const app = express();
 app.set('trust proxy', true);
 app.disable('x-powered-by');
 app.use(compression());
+
+// CORS for the Android app only (its pages are served from https://localhost and call this API with a bearer token,
+// no cookies). The website is same-origin and sends no Origin from these hosts, so it is not affected.
+const APP_ORIGINS = new Set(['https://localhost', 'capacitor://localhost']);
+app.use('/api', (req, res, next) => {
+  const origin = req.headers.origin;
+  if (origin && APP_ORIGINS.has(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Device-Id');
+    res.setHeader('Access-Control-Max-Age', '600');
+    if (req.method === 'OPTIONS') return void res.status(204).end();
+  }
+  next();
+});
 app.use(express.json({ limit: '12mb' }));
 
 let dbReady = false;
