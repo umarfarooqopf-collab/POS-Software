@@ -24,7 +24,10 @@ export function Layout() {
   return (
     <div className="flex h-dvh flex-col">
       <header className="flex min-h-[60px] items-center gap-2 bg-slate-900 px-2 py-2 text-white">
-        <div className="mr-1 max-w-[9rem] truncate rounded-lg bg-orange-600 px-3 py-2.5 text-sm font-black leading-tight sm:max-w-[14rem]" title={brand}>{brand}</div>
+        <div className="mr-1 flex shrink-0 items-center gap-2" title={brand}>
+          <img src="/brand-logo.png" alt={brand} width={44} height={44} className="h-11 w-11 shrink-0 rounded-full object-contain" />
+          <span className="hidden max-w-[10rem] text-sm font-black leading-tight xl:block">{brand}</span>
+        </div>
         <nav className="flex flex-1 gap-1 overflow-x-auto">
           {links.map(([to, label]) => (
             <NavLink key={to} to={to}
