@@ -58,7 +58,7 @@ export function OwnerStock() {
                 {i.track_stock ? (
                   <>
                     <div className={cls('text-2xl font-black leading-none', isLow(i) ? 'text-red-700' : 'text-slate-900')}>{qty(i.stock_qty)}</div>
-                    <div className="mt-1 text-[11px] text-slate-500">low at {qty(i.low_stock)}</div>
+                    <div className="mt-1 text-xs text-slate-500">low at {qty(i.low_stock)}</div>
                   </>
                 ) : <div className="text-xs text-slate-400">not counted</div>}
               </div>

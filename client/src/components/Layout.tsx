@@ -5,7 +5,8 @@ import { ROLE_LABEL, cls } from '../lib/util';
 import { SyncBadge } from './SyncBadge';
 import { ReadyNotifier } from './ReadyNotifier';
 import { useSync } from '../lib/sync';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
+import { useDragScroll } from '../lib/dragScroll';
 import { useSettings } from '../lib/hooks';
 import { paperOf } from '../lib/print';
 import { warmReceiptLogo } from '../lib/receiptLogo';
@@ -15,6 +16,8 @@ export function Layout() {
   const nav = useNavigate();
   const sync = useSync();
   const settings = useSettings();
+  const navRef = useRef<HTMLElement>(null);
+  useDragScroll(navRef, { horizontal: true });
   const brand = settings.shop_name || 'Brittian Bite Fast Food';
   // Prepare the dotted receipt logo in the background so the first bill prints without waiting (works offline).
   const paper = paperOf(settings);
@@ -36,7 +39,7 @@ export function Layout() {
           <img src="/brand-logo.png" alt={brand} width={60} height={60} className="h-[60px] w-[60px] shrink-0 rounded-full object-contain" />
           <span className="hidden max-w-[9rem] text-sm font-black leading-tight sm:block">{brand}</span>
         </div>
-        <nav className="flex flex-1 gap-1 overflow-x-auto">
+        <nav ref={navRef} className="no-scrollbar flex flex-1 gap-1 overflow-x-auto">
           {links.map(([to, label]) => (
             <NavLink key={to} to={to}
               className={({ isActive }) => cls('flex min-h-[44px] items-center whitespace-nowrap rounded-lg px-4 py-3 text-sm font-semibold', isActive ? 'bg-orange-600' : 'hover:bg-slate-700')}>

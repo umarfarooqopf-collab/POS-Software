@@ -281,7 +281,7 @@ export function ImageField({ value, url, onChange }: { value: string | null; url
             <button type="button" key={a.url} title={a.label} onClick={() => { onChange(null, a.url); setGallery(false); }}
               className={cls('overflow-hidden rounded border-2 text-left', url === a.url && !value ? 'border-orange-500' : 'border-transparent')}>
               <img src={a.url} className="h-14 w-full object-cover" alt="" loading="lazy" />
-              <div className="truncate px-1 text-[10px] text-slate-600">{a.label}</div>
+              <div className="truncate px-1 text-xs text-slate-600">{a.label}</div>
             </button>
           ))}
         </div>

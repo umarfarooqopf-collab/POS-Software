@@ -1,7 +1,41 @@
 @import "tailwindcss";
+/* Nunito, self-hosted from node_modules (bundled and cached for offline use; no Google Fonts link). */
+@import "@fontsource-variable/nunito/wght.css";
+
+@theme {
+  --font-sans: 'Nunito Variable', ui-rounded, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  /* Smallest text size in the app is 14px. */
+  --text-xs: 0.875rem;
+  --text-xs--line-height: 1.35;
+}
+
+/* Tailwind v4 draws a plain "border" in the text colour (near black). Use one soft light grey instead. */
+@layer base {
+  *, ::after, ::before, ::backdrop, ::file-selector-button { border-color: #e5e7eb; }
+}
 
 html, body, #root { height: 100%; }
-body { -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
+html { font-size: 16px; }
+body { -webkit-tap-highlight-color: transparent; overscroll-behavior: none; line-height: 1.5; }
+
+/* Scrolls by touch, wheel and drag but shows no scrollbar. */
+.no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+/* Soft fade at the edges of a horizontal scroller, hinting there is more. */
+.fade-x {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 20px, #000 calc(100% - 36px), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 20px, #000 calc(100% - 36px), transparent 100%);
+}
+.fade-x.at-start {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent 100%);
+}
+.fade-x.at-end {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 20px);
+  mask-image: linear-gradient(to right, transparent 0, #000 20px);
+}
+.fade-x.at-start.at-end { -webkit-mask-image: none; mask-image: none; }
+.dragging, .dragging * { cursor: grabbing !important; user-select: none; }
 button { touch-action: manipulation; }
 @keyframes flash { 0%, 100% { background-color: #fff7ed; } 50% { background-color: #fed7aa; } }
 .flash-new { animation: flash 1.2s ease-in-out infinite; }

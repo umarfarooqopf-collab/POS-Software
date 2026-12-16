@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useSearchParams } from 'react-router-dom';
 import { db, parseJson, type DealLine, type OrderType, type Product, type VariantOption, type Variants } from '../lib/db';
@@ -13,6 +13,7 @@ import { Badge, Btn, Empty, Field, Modal, SearchBox, inputCls, toast, useBusy, u
 import { PaymentModal } from '../components/PaymentModal';
 import { OrderPopup, VoidOrderModal } from '../components/OrderPopup';
 import { TYPE_ICON } from '../components/icons';
+import { useDragScroll } from '../lib/dragScroll';
 
 const CART_KEY = 'pos_cart';
 
@@ -29,9 +30,8 @@ export function PosPage() {
   const settings = useSettings();
   const taxRate = Number(settings.tax_rate) || 0;
   const [cart, setCartState] = useState<Cart>(loadSavedCart);
-  const [cat, setCat] = useState<string>('all');
   const [search, setSearch] = useState('');
-  const [modal, setModal] = useState<null | 'tables' | 'open' | 'discount' | 'void' | 'customer' | { note: string } | { pay: string; back?: boolean } | { view: string } | { variant: Product }>(null);
+  const [modal, setModal] = useState<null | 'tables' | 'open' | 'void' | 'customer' | { note: string } | { pay: string; back?: boolean } | { view: string } | { variant: Product }>(null);
   const query = useDebounced(search, 150);
   const [showCart, setShowCart] = useState(false);
   const [busy, run] = useBusy();
@@ -67,9 +67,92 @@ export function PosPage() {
         .filter((p) => matches(haystack(p, catName.get(p.category_id || '') || ''), q))
         .sort((a, b) => rank(a, q) - rank(b, q) || byMenuOrder(a, b));
     }
-    return live.filter((p) => (cat === 'all' ? true : p.category_id === cat)).sort(byMenuOrder);
+    return live.sort(byMenuOrder);
   };
-  const visible = useMemo(() => listFor(query), [products, cat, query, categories]);
+  const visible = useMemo(() => listFor(query), [products, query, categories]);
+
+  // The whole menu is one page: a section per category (search hides the empty ones).
+  const sections = useMemo(() => {
+    const by = new Map<string, Product[]>();
+    for (const p of visible) {
+      const k = p.category_id && activeCatIds.has(p.category_id) ? p.category_id : '';
+      if (!by.has(k)) by.set(k, []);
+      by.get(k)!.push(p);
+    }
+    const out = activeCats.filter((c) => by.has(c.id)).map((c) => ({ id: c.id, name: c.name, items: by.get(c.id)! }));
+    if (by.has('')) out.push({ id: 'other', name: 'Other', items: by.get('')! });
+    return out;
+  }, [visible, categories]);
+
+  const menuRef = useRef<HTMLDivElement>(null);
+  const pillsRef = useRef<HTMLDivElement>(null);
+  const cartListRef = useRef<HTMLDivElement>(null);
+  const sectionEls = useRef(new Map<string, HTMLElement>());
+  useDragScroll(menuRef);
+  useDragScroll(pillsRef, { horizontal: true });
+  useDragScroll(cartListRef);
+  const [activePill, setActivePill] = useState('all');
+  const [pendingJump, setPendingJump] = useState<string | null>(null);
+  const lockUntil = useRef(0);
+  const [pillEdge, setPillEdge] = useState({ start: true, end: false });
+
+  /** Highlights the pill of the section at the top of the menu while scrolling. */
+  function trackActive() {
+    const el = menuRef.current;
+    if (!el || Date.now() < lockUntil.current) return;
+    if (el.scrollTop < 4) return setActivePill('all');
+    const top = el.getBoundingClientRect().top;
+    let cur = sections[0]?.id ?? 'all';
+    for (const sec of sections) {
+      const node = sectionEls.current.get(sec.id);
+      if (node && node.getBoundingClientRect().top - top <= 32) cur = sec.id;
+    }
+    if (el.scrollTop + el.clientHeight >= el.scrollHeight - 4 && sections.length) cur = sections[sections.length - 1].id;
+    setActivePill(cur);
+  }
+  function jumpTo(id: string) {
+    const el = menuRef.current;
+    if (!el) return;
+    setActivePill(id);
+    lockUntil.current = Date.now() + 2500; // released early by 'scrollend'
+    if (id === 'all') return el.scrollTo({ top: 0, behavior: 'smooth' });
+    const node = sectionEls.current.get(id);
+    if (!node) { setSearch(''); setPendingJump(id); return; } // hidden by the search: clear it, then jump
+    el.scrollTo({ top: node.offsetTop - 8, behavior: 'smooth' });
+  }
+  // When a pill-tap scroll finishes, go back to following the scroll position.
+  useEffect(() => {
+    const el = menuRef.current;
+    if (!el) return;
+    const done = () => { if (lockUntil.current) { lockUntil.current = 0; trackActive(); } };
+    el.addEventListener('scrollend', done);
+    return () => el.removeEventListener('scrollend', done);
+  });
+  useEffect(() => {
+    if (pendingJump && sectionEls.current.has(pendingJump)) { jumpTo(pendingJump); setPendingJump(null); }
+  }, [sections, pendingJump]);
+  // A new search starts at the top of the results.
+  useEffect(() => { menuRef.current?.scrollTo({ top: 0 }); if (!pendingJump) setActivePill('all'); }, [query]);
+  // Keep the highlighted pill in view inside the pill bar.
+  useEffect(() => {
+    const bar = pillsRef.current;
+    const pill = bar?.querySelector<HTMLElement>(`[data-pill="${activePill}"]`);
+    if (bar && pill) bar.scrollTo({ left: pill.offsetLeft - bar.clientWidth / 2 + pill.offsetWidth / 2, behavior: 'smooth' });
+  }, [activePill]);
+  function trackPillEdges() {
+    const b = pillsRef.current;
+    if (!b) return;
+    const next = { start: b.scrollLeft <= 2, end: b.scrollLeft + b.clientWidth >= b.scrollWidth - 2 };
+    setPillEdge((e) => (e.start === next.start && e.end === next.end ? e : next));
+  }
+  useEffect(() => {
+    trackPillEdges();
+    window.addEventListener('resize', trackPillEdges);
+    return () => window.removeEventListener('resize', trackPillEdges);
+  }, [categories]);
+
+  // Cart shows the newest first; an item added again moves back to the top. (Display order only.)
+  const [touched, setTouched] = useState<Record<string, number>>({});
 
   const t = totals(cart, taxRate);
   const live = cart.items.filter((i) => !i.voided);
@@ -88,15 +171,20 @@ export function PosPage() {
     const price = opt ? opt.price : p.price;
     const items = [...cart.items];
     const same = items.find((i) => i.product_id === p.id && i.name === name && !i.ticket_id && !i.voided && !i.notes);
+    const id = same ? same.id : uuid();
     if (same) same.qty += 1;
     else items.push({
-      id: uuid(), product_id: p.id, kind: p.kind, name, qty: 1, unit_price: price,
+      id, product_id: p.id, kind: p.kind, name, qty: 1, unit_price: price,
       deal_items: p.kind === 'deal' ? parseJson<DealLine[]>(p.deal_items, []) : null, notes: '', voided: 0, ticket_id: null, created_at: nowIso(),
     });
     setCart({ ...cart, items });
+    setTouched((t) => ({ ...t, [id]: Date.now() }));
+    cartListRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
   }
   const updateItem = (id: string, patch: Partial<CartItem>) => setCart({ ...cart, items: cart.items.map((i) => (i.id === id ? { ...i, ...patch } : i)) });
   const removeItem = (id: string) => setCart({ ...cart, items: cart.items.filter((i) => i.id !== id) });
+  const askRemove = (i: CartItem) => { if (confirm(`Remove ${i.name} from the order?`)) removeItem(i.id); };
+  const cartShown = cart.items.map((i, idx) => ({ i, k: touched[i.id] ?? idx })).sort((a, b) => b.k - a.k).map((x) => x.i);
 
   function newOrder() {
     if (unsent.length && !confirm('Items not sent to the kitchen will be lost. Start a new order?')) return;
@@ -139,47 +227,62 @@ export function PosPage() {
     <div className="flex h-full">
       {/* ------------------------------------------------ menu */}
       <section className="flex min-w-0 flex-1 flex-col">
-        <div className="flex gap-2 overflow-x-auto border-b bg-white px-2 py-2.5">
-          <CatBtn active={!searching && cat === 'all'} onClick={() => { setCat('all'); setSearch(''); }}>All</CatBtn>
-          {activeCats.map((c) => <CatBtn key={c.id} active={!searching && cat === c.id} onClick={() => { setCat(c.id); setSearch(''); }}>{c.name}</CatBtn>)}
+        <div className="z-10 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.06)]">
+          <div ref={pillsRef} onScroll={trackPillEdges}
+            className={cls('no-scrollbar fade-x relative flex gap-2 overflow-x-auto px-3 pb-2 pt-3', pillEdge.start && 'at-start', pillEdge.end && 'at-end')}>
+            <CatBtn id="all" active={activePill === 'all'} onClick={() => jumpTo('all')}>All</CatBtn>
+            {activeCats.map((c) => (
+              <CatBtn key={c.id} id={c.id} active={activePill === c.id} dim={searching && !sections.some((x) => x.id === c.id)} onClick={() => jumpTo(c.id)}>{c.name}</CatBtn>
+            ))}
+            {sections.some((x) => x.id === 'other') && <CatBtn id="other" active={activePill === 'other'} onClick={() => jumpTo('other')}>Other</CatBtn>}
+          </div>
+          <div className="px-3 pb-3">
+            <SearchBox value={search} onChange={setSearch} placeholder="Search items, deals, categories…"
+              inputClass="rounded-xl border-transparent bg-slate-100 focus:bg-white"
+              onEnter={() => {
+                // Enter adds the top result for exactly what is typed now (no need to wait for the debounce).
+                const first = search.trim() ? listFor(search)[0] : undefined;
+                if (first) { tapProduct(first); setSearch(''); }
+              }} />
+            {searching && <div className="mt-1 text-sm text-slate-500">{visible.length} result{visible.length === 1 ? '' : 's'} in all categories · Enter adds the first</div>}
+          </div>
         </div>
-        <div className="border-b bg-white px-2 pb-2">
-          <SearchBox value={search} onChange={setSearch} placeholder="Search items, deals, categories…"
-            onEnter={() => {
-              // Enter adds the top result for exactly what is typed now (no need to wait for the debounce).
-              const first = search.trim() ? listFor(search)[0] : undefined;
-              if (first) { tapProduct(first); setSearch(''); }
-            }} />
-          {searching && <div className="mt-1 text-xs text-slate-500">{visible.length} result{visible.length === 1 ? '' : 's'} in all categories · Enter adds the first</div>}
-        </div>
-        <div className="flex-1 overflow-y-auto p-2 pb-24 lg:pb-2">
+        <div ref={menuRef} onScroll={trackActive} className="no-scrollbar @container relative flex-1 overflow-y-auto bg-slate-50 px-3 pb-28 pt-3 lg:pb-6">
           {products.length === 0 ? (
             <Empty>Loading menu… (first time needs internet). If it stays empty, check the sync badge.</Empty>
           ) : visible.length === 0 ? (
-            <Empty>{searching ? <>No items found for “{query.trim()}”. <button className="font-semibold text-sky-700" onClick={() => setSearch('')}>Clear search</button></> : 'No items in this category.'}</Empty>
-          ) : (
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
-              {visible.map((p) => {
-                const out = p.track_stock && p.stock_qty <= 0;
-                const low = p.track_stock && !out && p.stock_qty <= p.low_stock;
-                const sized = parseJson<Variants | null>(p.variants ?? null, null);
-                return (
-                  <button key={p.id} onClick={() => tapProduct(p)}
-                    className={cls('flex flex-col overflow-hidden rounded-xl border bg-white text-left shadow-sm transition hover:border-orange-400 active:scale-[.98]', out && 'opacity-60')}>
-                    <img src={picture(p)} alt="" onError={imgFallback} className="aspect-[4/3] w-full bg-orange-50 object-cover" loading="lazy" decoding="async" />
-                    <div className="flex flex-1 flex-col p-2">
-                      <div className="font-bold leading-tight">{p.name}</div>
-                      {p.description && <div className="mt-0.5 line-clamp-2 text-xs text-slate-500">{p.description}</div>}
-                      <div className="mt-auto flex items-center justify-between pt-1">
-                        <span className="font-black text-orange-700">{sized?.options?.length ? <><span className="text-xs font-semibold">from </span>{money(p.price)}</> : money(p.price)}</span>
-                        {out ? <Badge color="red">Out</Badge> : low ? <Badge color="yellow">Low {p.stock_qty}</Badge> : null}
+            <Empty>{searching ? <>No items found for “{query.trim()}”. <button className="min-h-11 font-semibold text-sky-700" onClick={() => setSearch('')}>Clear search</button></> : 'No items on the menu.'}</Empty>
+          ) : sections.map((sec) => (
+            <section key={sec.id} ref={(n) => { if (n) sectionEls.current.set(sec.id, n); else sectionEls.current.delete(sec.id); }} className="mb-6 scroll-mt-2">
+              <h2 className="mb-3 flex items-baseline gap-2 px-1 text-xl font-extrabold text-slate-900">
+                {sec.name}<span className="text-base font-semibold text-slate-500">({sec.items.length} item{sec.items.length === 1 ? '' : 's'})</span>
+              </h2>
+              <div className="grid grid-cols-2 gap-3 @xl:grid-cols-3 @3xl:grid-cols-4 @6xl:grid-cols-5">
+                {sec.items.map((p) => {
+                  const out = !!p.track_stock && p.stock_qty <= 0;
+                  const low = !!p.track_stock && !out && p.stock_qty <= p.low_stock;
+                  const sized = parseJson<Variants | null>(p.variants ?? null, null);
+                  return (
+                    <button key={p.id} onClick={() => tapProduct(p)}
+                      className={cls('group flex flex-col overflow-hidden rounded-2xl bg-white text-left shadow-[0_1px_3px_rgba(15,23,42,0.08)] ring-1 ring-slate-200/70 transition hover:shadow-md active:scale-[.98]', out && 'opacity-60')}>
+                      <div className="relative">
+                        <img src={picture(p)} alt="" onError={imgFallback} className="aspect-[4/3] w-full bg-orange-50 object-cover" loading="lazy" decoding="async" draggable={false} />
+                        {(out || low) && <span className="absolute left-2 top-2">{out ? <Badge color="red">Out</Badge> : <Badge color="yellow">Low {p.stock_qty}</Badge>}</span>}
                       </div>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          )}
+                      <div className="flex flex-1 flex-col p-3">
+                        <div className="font-semibold leading-snug text-slate-900">{p.name}</div>
+                        {p.description && <div className="mt-1 line-clamp-2 text-sm leading-snug text-slate-500">{p.description}</div>}
+                        <div className="mt-auto pt-2 text-lg font-extrabold text-slate-900">
+                          {sized?.options?.length ? <><span className="text-sm font-semibold text-slate-500">from </span>{money(p.price)}</> : money(p.price)}
+                        </div>
+                        <span className="mt-2 flex min-h-11 items-center justify-center rounded-xl bg-orange-600 font-bold text-white transition group-hover:bg-orange-700">+ Add</span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
         </div>
       </section>
 
@@ -190,10 +293,10 @@ export function PosPage() {
       </button>
 
       {/* ------------------------------------------------ order panel */}
-      <aside className={cls('flex-col border-l bg-white lg:static lg:z-auto lg:flex lg:w-[400px]',
+      <aside className={cls('flex-col bg-white lg:static lg:border-l lg:z-auto lg:flex lg:w-[400px]',
         showCart ? 'fixed inset-0 top-[74px] z-40 flex w-full' : 'hidden')}>
         <div className="flex items-center gap-2 border-b p-2">
-          <button className="rounded-lg bg-slate-100 px-3 py-2 font-bold lg:hidden" onClick={() => setShowCart(false)}>← Menu</button>
+          <button className="min-h-11 rounded-lg bg-slate-100 px-3 py-2 font-bold lg:hidden" onClick={() => setShowCart(false)}>← Menu</button>
           <div className="flex-1">
             <div className="font-bold">{cart.order_no || 'New order'}</div>
             {isExisting && <div className="text-xs text-slate-500">by {cart.created_by_name}</div>}
@@ -207,7 +310,7 @@ export function PosPage() {
             const Icon = TYPE_ICON[ty];
             return (
               <button key={ty} onClick={() => setCart({ ...cart, type: ty })}
-                className={cls('flex items-center justify-center gap-1.5 rounded-lg py-2 text-sm font-bold', cart.type === ty ? 'bg-slate-900 text-white' : 'bg-slate-100')}>
+                className={cls('flex min-h-11 items-center justify-center gap-1.5 rounded-lg py-2 text-sm font-bold', cart.type === ty ? 'bg-slate-900 text-white' : 'bg-slate-100')}>
                 <Icon className="h-5 w-5 shrink-0" />{TYPE_LABEL[ty]}
               </button>
             );
@@ -218,64 +321,66 @@ export function PosPage() {
           {cart.type === 'dine_in' && (
             <div className="flex gap-2">
               <button onClick={() => setModal('tables')}
-                className={cls('flex-1 rounded-lg border-2 px-3 py-2 text-left font-bold', cart.table_id ? 'border-emerald-500 bg-emerald-50' : 'border-dashed border-orange-400 text-orange-700')}>
+                className={cls('min-h-11 flex-1 rounded-lg border-2 px-3 py-2 text-left font-bold', cart.table_id ? 'border-emerald-500 bg-emerald-50' : 'border-dashed border-orange-400 text-orange-700')}>
                 {cart.table_name || 'Choose table *'}
               </button>
               <div className="w-24 shrink-0">
-                <input className={inputCls} inputMode="numeric" placeholder="Guests" value={cart.guests || ''}
+                <input className={cls(inputCls, 'min-h-11')} inputMode="numeric" placeholder="Guests" value={cart.guests || ''}
                   onChange={(e) => setCart({ ...cart, guests: Number(e.target.value.replace(/\D/g, '')) || 0 })} />
               </div>
             </div>
           )}
-          <button onClick={() => setModal('customer')} className="w-full rounded-lg bg-slate-50 px-3 py-2 text-left text-sm">
+          <button onClick={() => setModal('customer')} className="min-h-11 w-full rounded-lg bg-slate-50 px-3 py-2 text-left text-sm">
             {cart.customer_name || cart.customer_phone
               ? <><b>{cart.customer_name}</b> {cart.customer_phone} {cart.type === 'delivery' && <div className="text-xs text-slate-500">{cart.customer_address || 'No address!'}</div>}</>
               : <span className="text-slate-500">{cart.type === 'delivery' ? 'Add customer phone & address *' : '+ Customer name / phone (optional)'}</span>}
           </button>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto border-t">
+        <div ref={cartListRef} className="no-scrollbar min-h-0 flex-1 divide-y divide-slate-100 overflow-y-auto border-t">
           {cart.items.length === 0 && <p className="p-6 text-center text-slate-400">Tap menu items to add them</p>}
-          {cart.items.map((i) => (
-            <div key={i.id} className={cls('border-b px-2 py-2', i.voided && 'bg-red-50 opacity-60')}>
+          {cartShown.map((i) => (
+            <div key={i.id} className={cls('px-3 py-2', i.voided && 'bg-red-50 opacity-60')}>
               <div className="flex items-start gap-2">
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0 flex-1 pt-1">
                   <div className={cls('font-semibold leading-tight', i.voided && 'line-through')}>{i.name}</div>
-                  {i.deal_items && <div className="text-xs text-slate-500">{i.deal_items.map((d) => `${d.qty} ${d.name}`).join(' + ')}</div>}
-                  {i.notes && <div className="text-xs font-semibold text-orange-700">Note: {i.notes}</div>}
-                  <div className="text-xs text-slate-500">{money(i.unit_price)} each {i.ticket_id && <Badge color="blue">sent</Badge>} {i.voided ? <Badge color="red">void</Badge> : null}</div>
+                  {i.deal_items && <div className="text-sm text-slate-500">{i.deal_items.map((d) => `${d.qty} ${d.name}`).join(' + ')}</div>}
+                  {i.notes && <div className="text-sm font-semibold text-orange-700">Note: {i.notes}</div>}
+                  <div className="text-sm text-slate-500">{money(i.unit_price)} each {i.ticket_id && <Badge color="blue">sent</Badge>} {i.voided ? <Badge color="red">void</Badge> : null}</div>
                 </div>
                 {!i.ticket_id ? (
-                  <div className="flex items-center gap-1">
-                    <QtyBtn onClick={() => (i.qty > 1 ? updateItem(i.id, { qty: i.qty - 1 }) : removeItem(i.id))}>−</QtyBtn>
-                    <span className="w-7 text-center font-bold">{i.qty}</span>
-                    <QtyBtn onClick={() => updateItem(i.id, { qty: i.qty + 1 })}>+</QtyBtn>
-                  </div>
-                ) : <span className="px-2 font-bold">×{i.qty}</span>}
-                <div className="w-20 text-right font-bold">{money(i.qty * i.unit_price, false)}</div>
+                  <QtyEditor qty={i.qty} name={i.name}
+                    onMinus={() => (i.qty > 1 ? updateItem(i.id, { qty: i.qty - 1 }) : askRemove(i))}
+                    onPlus={() => updateItem(i.id, { qty: i.qty + 1 })}
+                    onSet={(q) => updateItem(i.id, { qty: q })}
+                    onZero={() => askRemove(i)} />
+                ) : <span className="flex min-h-11 items-center px-2 font-bold">×{i.qty}</span>}
+                <div className="flex min-h-11 w-20 items-center justify-end font-bold">{money(i.qty * i.unit_price, false)}</div>
               </div>
-              <div className="mt-1 flex gap-3 text-xs">
-                {!i.ticket_id && <button className="font-semibold text-sky-700" onClick={() => setModal({ note: i.id })}>{i.notes ? 'Edit note' : '+ Note'}</button>}
-                {!i.ticket_id && <button className="font-semibold text-red-600" onClick={() => removeItem(i.id)}>Remove</button>}
+              <div className="flex gap-1 text-sm">
+                {!i.ticket_id && <button className="min-h-11 px-1 font-semibold text-sky-700" onClick={() => setModal({ note: i.id })}>{i.notes ? 'Edit note' : '+ Note'}</button>}
+                {!i.ticket_id && <button className="min-h-11 px-2 font-semibold text-red-600" onClick={() => removeItem(i.id)}>Remove</button>}
                 {i.ticket_id && !i.voided && payer && (
-                  <button className="font-semibold text-red-600" onClick={() => confirm(`Cancel ${i.name}? The kitchen already has it.`) && updateItem(i.id, { voided: 1 })}>Cancel item</button>
+                  <button className="min-h-11 px-1 font-semibold text-red-600" onClick={() => confirm(`Cancel ${i.name}? The kitchen already has it.`) && updateItem(i.id, { voided: 1 })}>Cancel item</button>
                 )}
               </div>
             </div>
           ))}
         </div>
 
-        <div className="border-t bg-slate-50 p-2 text-sm">
+        <div className="border-t bg-slate-50 px-3 py-2">
           <Row label="Subtotal" value={money(t.subtotal)} />
           {(t.discount > 0 || payer) && (
-            <Row label={<>Discount {payer && <button className="ml-1 font-semibold text-sky-700" onClick={() => setModal('discount')}>edit</button>}</>}
-              value={t.discount ? `- ${money(t.discount)}` : money(0)} />
+            payer
+              ? <DiscountEditor mode={cart.discount_mode} value={cart.discount_value} subtotal={t.subtotal} discount={t.discount}
+                  onSave={(mode, value) => setCart({ ...cart, discount_mode: mode, discount_value: value })} />
+              : <Row label="Discount" value={`- ${money(t.discount)}`} />
           )}
           {t.tax > 0 && <Row label={`Tax (${taxRate}%)`} value={money(t.tax)} />}
           <div className="mt-1 flex justify-between text-xl font-black"><span>Total</span><span>{money(t.total)}</span></div>
         </div>
 
-        <div className="grid grid-cols-2 gap-2 border-t p-2">
+        <div className="grid grid-cols-2 gap-2 border-t p-3">
           <Btn kind="primary" className="col-span-2 py-3 text-lg" disabled={busy || (!unsent.length && !isExisting) || !live.length} onClick={send}>
             {unsent.length ? `Send to kitchen (${unsent.reduce((s, i) => s + i.qty, 0)})` : 'Save order'}
           </Btn>
@@ -317,7 +422,6 @@ export function PosPage() {
           onVoided={(id) => { if (cart.order_id === id) setCart(emptyCart(cart.type)); setModal('open'); }} />
       )}
       {modal === 'customer' && <CustomerModal cart={cart} onClose={() => setModal(null)} onSave={(p) => { setCart({ ...cart, ...p }); setModal(null); }} />}
-      {modal === 'discount' && <DiscountModal cart={cart} subtotal={t.subtotal} onClose={() => setModal(null)} onSave={(mode, value) => { setCart({ ...cart, discount_mode: mode, discount_value: value }); setModal(null); }} />}
       {modal && typeof modal === 'object' && 'note' in modal && (
         <NoteModal initial={cart.items.find((i) => i.id === modal.note)?.notes || ''} onClose={() => setModal(null)}
           onSave={(n) => { updateItem(modal.note, { notes: n }); setModal(null); }} />
@@ -356,11 +460,117 @@ function VariantPicker({ product, onPick, onClose }: { product: Product; onPick:
   );
 }
 
-function CatBtn({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
-  return <button onClick={onClick} className={cls('min-h-[44px] whitespace-nowrap rounded-full px-5 py-3 text-sm font-bold', active ? 'bg-orange-600 text-white' : 'bg-slate-100 text-slate-700')}>{children}</button>;
+function CatBtn({ id, active, dim, onClick, children }: { id: string; active: boolean; dim?: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button data-pill={id} onClick={onClick}
+      className={cls('min-h-11 shrink-0 whitespace-nowrap rounded-full px-5 py-2 text-[15px] font-bold transition-colors',
+        active ? 'bg-orange-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700 hover:bg-slate-200', dim && !active && 'opacity-50')}>
+      {children}
+    </button>
+  );
 }
-function QtyBtn({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
-  return <button onClick={onClick} className="h-8 w-8 rounded-lg bg-slate-100 text-lg font-bold active:bg-orange-100">{children}</button>;
+function QtyBtn({ onClick, children, label }: { onClick: () => void; children: React.ReactNode; label: string }) {
+  return <button onClick={onClick} aria-label={label} className="h-11 w-11 shrink-0 rounded-xl bg-slate-100 text-xl font-bold active:bg-orange-100">{children}</button>;
+}
+/** − [qty] +, where the number can be tapped and typed. 0 asks to remove the item. */
+function QtyEditor({ qty, name, onMinus, onPlus, onSet, onZero }: {
+  qty: number; name: string; onMinus: () => void; onPlus: () => void; onSet: (q: number) => void; onZero: () => void;
+}) {
+  const [text, setText] = useState<string | null>(null);
+  function commit() {
+    if (text === null) return;
+    const n = parseInt(text, 10);
+    setText(null);
+    if (text.trim() === '' || Number.isNaN(n) || n === qty) return;
+    if (n === 0) return onZero();
+    if (n > 999) { toast('Quantity can be at most 999', 'error'); return; }
+    onSet(n);
+  }
+  return (
+    <div className="flex items-center gap-1">
+      <QtyBtn label={`One less ${name}`} onClick={onMinus}>−</QtyBtn>
+      <input aria-label={`Quantity of ${name}`} inputMode="numeric" enterKeyHint="done"
+        className="h-11 w-12 rounded-lg border border-transparent bg-transparent text-center text-base font-bold hover:border-slate-200 focus:border-orange-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-200"
+        value={text ?? String(qty)}
+        onFocus={(e) => { setText(String(qty)); e.currentTarget.select(); }}
+        onChange={(e) => setText(e.target.value.replace(/\D/g, '').slice(0, 4))}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') e.currentTarget.blur();
+          if (e.key === 'Escape') { setText(null); requestAnimationFrame(() => (e.target as HTMLInputElement).blur()); }
+        }} />
+      <QtyBtn label={`One more ${name}`} onClick={onPlus}>+</QtyBtn>
+    </div>
+  );
+}
+/** Discount row: Rs / % switch and an amount you tap to type. Cannot go below 0 or above the subtotal. */
+function DiscountEditor({ mode, value, subtotal, discount, onSave }: {
+  mode: 'amount' | 'percent'; value: number; subtotal: number; discount: number; onSave: (m: 'amount' | 'percent', v: number) => void;
+}) {
+  const [text, setText] = useState<string | null>(null);
+  const [err, setErr] = useState('');
+  const inputRef = useRef<HTMLInputElement>(null);
+  const check = (m: 'amount' | 'percent', n: number) =>
+    n < 0 ? 'Discount cannot be negative'
+      : m === 'percent' ? (n > 100 ? 'Discount cannot be more than 100%' : '')
+        : n > subtotal ? `Discount cannot be more than the subtotal (${money(subtotal)})` : '';
+  function commit() {
+    if (text === null) return;
+    const n = text.trim() === '' ? 0 : Number(text);
+    const e = Number.isFinite(n) ? check(mode, n) : 'Enter a number';
+    setText(null);
+    setErr('');
+    if (e) { toast(e, 'error'); return; }
+    if (n !== value) onSave(mode, Math.round(n * 100) / 100);
+  }
+  function switchMode(m: 'amount' | 'percent') {
+    if (m === mode) return;
+    // Switching Rs <-> % starts a fresh value: the box opens for typing.
+    onSave(m, 0);
+    setText('');
+    setErr('');
+    requestAnimationFrame(() => { inputRef.current?.focus(); inputRef.current?.select(); });
+  }
+  const live = text !== null ? check(mode, Number(text) || 0) : '';
+  return (
+    <div className="py-0.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex items-center gap-2 text-slate-600">
+          Discount
+          <span className="inline-flex rounded-lg bg-slate-200/70 p-0.5 text-sm font-bold">
+            {(['amount', 'percent'] as const).map((m) => (
+              <button key={m} onMouseDown={(e) => e.preventDefault()} onClick={() => switchMode(m)}
+                className={cls('min-h-11 min-w-11 rounded-md px-2', mode === m ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500')}>
+                {m === 'amount' ? 'Rs' : '%'}
+              </button>
+            ))}
+          </span>
+        </span>
+        <span className="flex items-center gap-1">
+          <span className="font-semibold">-</span>
+          <input ref={inputRef} aria-label="Discount" inputMode="decimal" enterKeyHint="done" placeholder="0"
+            className={cls('h-11 w-24 rounded-lg border border-dashed border-slate-300 bg-white px-2 text-right text-base font-semibold focus:border-solid focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-200',
+              live && 'border-red-500 focus:border-red-500 focus:ring-red-200')}
+            value={text ?? (value ? String(value) : '')}
+            onFocus={(e) => { setText(value ? String(value) : ''); e.currentTarget.select(); }}
+            onChange={(e) => {
+              const v = e.target.value.replace(/[^\d.]/g, '').replace(/(\..*)\./g, '$1');
+              setText(v);
+              setErr(check(mode, Number(v) || 0));
+            }}
+            onBlur={commit}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') e.currentTarget.blur();
+              if (e.key === 'Escape') { setText(null); setErr(''); requestAnimationFrame(() => inputRef.current?.blur()); }
+            }} />
+          <span className="w-5 text-sm font-semibold text-slate-500">{mode === 'percent' ? '%' : ''}</span>
+        </span>
+      </div>
+      {err && text !== null
+        ? <div className="text-right text-sm font-semibold text-red-600">{err}</div>
+        : mode === 'percent' && discount > 0 && <div className="text-right text-sm text-slate-500">= {money(discount)} off</div>}
+    </div>
+  );
 }
 function Row({ label, value }: { label: React.ReactNode; value: React.ReactNode }) {
   return <div className="flex justify-between py-0.5"><span className="text-slate-600">{label}</span><span className="font-semibold">{value}</span></div>;
@@ -468,21 +678,3 @@ function NoteModal({ initial, onSave, onClose }: { initial: string; onSave: (n: 
     </Modal>
   );
 }
-
-function DiscountModal({ cart, subtotal, onSave, onClose }: { cart: Cart; subtotal: number; onSave: (m: 'amount' | 'percent', v: number) => void; onClose: () => void }) {
-  const [mode, setMode] = useState(cart.discount_mode);
-  const [v, setV] = useState(cart.discount_value ? String(cart.discount_value) : '');
-  const val = Number(v) || 0;
-  const preview = mode === 'percent' ? (subtotal * Math.min(100, val)) / 100 : Math.min(val, subtotal);
-  return (
-    <Modal title="Discount" onClose={onClose} footer={<><Btn onClick={() => onSave('amount', 0)}>Remove</Btn><Btn kind="primary" onClick={() => onSave(mode, val)}>Apply</Btn></>}>
-      <div className="mb-3 grid grid-cols-2 gap-2">
-        <Btn kind={mode === 'amount' ? 'dark' : 'secondary'} onClick={() => setMode('amount')}>Amount (Rs)</Btn>
-        <Btn kind={mode === 'percent' ? 'dark' : 'secondary'} onClick={() => setMode('percent')}>Percent (%)</Btn>
-      </div>
-      <input className={inputCls} inputMode="decimal" value={v} onChange={(e) => setV(e.target.value)} autoFocus />
-      <p className="mt-2 text-slate-600">Discount: <b>{money(preview)}</b> of {money(subtotal)}</p>
-    </Modal>
-  );
-}
-
