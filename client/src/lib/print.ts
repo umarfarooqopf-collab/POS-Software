@@ -1,7 +1,7 @@
 import { parseJson, type DealLine, type Order, type OrderItem, type Payment, type Shift, type Ticket, type TicketItem } from './db';
 import type { ShiftSummary } from './orders';
 import { fmtDateTime, METHOD_LABEL, money, TYPE_LABEL } from './util';
-import { receiptLogo, type Paper } from './receiptLogo';
+import { BUILTIN_LOGO, LOGO_PRINT_MM, receiptLogoUrl, type Paper } from './receiptLogo';
 
 type Settings = Record<string, string>;
 
@@ -17,7 +17,7 @@ const css = (paper: Paper) => `
 @page { size: ${paper}mm auto; margin: 0; }
 * { box-sizing: border-box; }
 body { width: ${paper}mm; margin: 0; padding: 3mm ${(Number(paper) - PRINT_WIDTH[paper]) / 2}mm; font-family: 'Courier New', monospace; font-size: 12px; color: #000; }
-.logo { display: block; width: ${PRINT_WIDTH[paper]}mm; height: auto; margin: 0 auto 2mm; image-rendering: pixelated; image-rendering: crisp-edges; }
+.logo { display: block; width: ${LOGO_PRINT_MM[paper]}mm; height: auto; margin: 0 auto 2mm; border: 0; background: transparent; image-rendering: pixelated; image-rendering: crisp-edges; }
 h1 { font-size: 16px; margin: 0 0 2px; text-align: center; }
 .c { text-align: center; } .r { text-align: right; } .b { font-weight: bold; } .s { font-size: 10px; }
 .big { font-size: 20px; font-weight: bold; } .xl { font-size: 26px; font-weight: bold; }
@@ -70,11 +70,16 @@ export function printHtml(body: string, title = 'Print', paper: Paper = '80') {
   else Promise.all(imgs.map((i) => (i.complete ? null : new Promise((r) => { i.onload = i.onerror = r; })))).then(() => setTimeout(go, 50));
 }
 
-/** Dotted black-and-white shop logo for the top of bills and receipts (Settings: "Show logo on receipt"). */
-async function logoHtml(s: Settings) {
+/**
+ * Ready-made dotted shop logo for the top of bills, receipts and shift/Z reports, printed as is
+ * (Settings: "Show logo on receipt"). If a file is missing, falls back to the 80mm file, then to nothing.
+ */
+export function logoHtml(s: Settings) {
   if (s.receipt_logo === '0') return '';
-  const url = await receiptLogo(paperOf(s)).catch(() => null);
-  return url ? `<img class="logo" src="${url}" alt="">` : '';
+  const url = receiptLogoUrl(s, paperOf(s));
+  const fallback = BUILTIN_LOGO['80'];
+  const onerr = url === fallback ? 'this.remove()' : `if(this.dataset.f){this.remove()}else{this.dataset.f=1;this.src='${fallback}'}`;
+  return `<img class="logo" src="${esc(url)}" alt="" onerror="${onerr}">`;
 }
 
 function header(s: Settings) {
@@ -107,7 +112,7 @@ function totalsBlock(o: Order) {
 }
 
 export async function printReceipt(o: Order, items: OrderItem[], payments: Payment[], s: Settings) {
-  const logo = await logoHtml(s);
+  const logo = logoHtml(s);
   const pays = payments.map((p) => `<div class="row"><span>${esc(METHOD_LABEL[p.method])}${p.bank_name ? ' (' + esc(p.bank_name) + ')' : ''}</span><span>${money(p.amount)}</span></div>
     ${p.reference ? `<div class="s">Ref: ${esc(p.reference)}</div>` : ''}
     ${p.method === 'cash' && p.received ? `<div class="row s"><span>Received ${money(p.received)}</span><span>Change ${money(p.change_amount || 0)}</span></div>` : ''}`).join('');
@@ -120,7 +125,7 @@ export async function printReceipt(o: Order, items: OrderItem[], payments: Payme
 }
 
 export async function printBill(o: Order, items: OrderItem[], s: Settings) {
-  const logo = await logoHtml(s);
+  const logo = logoHtml(s);
   printHtml(`${logo}${header(s)}<hr><div class="c b">BILL (NOT PAID)</div>${orderInfo(o)}<hr>${itemsTable(items)}<hr>${totalsBlock(o)}<hr>
     <div class="c">${esc(s.receipt_footer || 'Thank you!')}</div>${creditFooter(s)}<div class="c s">&nbsp;</div>`, `Bill ${o.order_no}`, paperOf(s));
 }
@@ -145,7 +150,7 @@ export function printKitchenTicket(t: Ticket) {
 export function printShiftReport(sh: Shift, sum: ShiftSummary, s: Settings, devicePrefix: string) {
   const methods = ['cash', 'easypaisa'];
   const diff = sh.counted_cash != null ? sh.counted_cash - sum.expectedCash : null;
-  printHtml(`${header(s)}<hr><div class="c big">SHIFT REPORT</div>
+  printHtml(`${logoHtml(s)}${header(s)}<hr><div class="c big">SHIFT REPORT</div>
     <div>Cashier: ${esc(sh.user_name)}</div><div>Terminal: ${esc(devicePrefix)}</div>
     <div>Opened: ${esc(fmtDateTime(sh.opened_at))}</div><div>Closed: ${esc(fmtDateTime(sh.closed_at) || '- (still open)')}</div><hr>
     <div class="b">Payments by method</div>

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { useSettings } from '../../lib/hooks';
-import { creditFooter, paperOf, printHtml } from '../../lib/print';
+import { creditFooter, logoHtml, paperOf, printHtml } from '../../lib/print';
 import { imageUrl } from '../../lib/image';
 import { METHOD_LABEL, TYPE_LABEL, downloadFile, fmtDateTime, money, toCsv } from '../../lib/util';
 import { Badge, Btn, Empty, inputCls, toast } from '../../components/ui';
@@ -56,7 +56,7 @@ export function ReportsPage() {
     if (!data) return;
     const d = data;
     const r = (a: string, b: string) => `<div class="row"><span>${a}</span><span>${b}</span></div>`;
-    printHtml(`<h1>${settings.shop_name || ''}</h1><div class="c big">SALES REPORT (Z)</div><div class="c">${from} to ${to}</div><hr>
+    printHtml(`${logoHtml(settings)}<h1>${settings.shop_name || ''}</h1><div class="c big">SALES REPORT (Z)</div><div class="c">${from} to ${to}</div><hr>
       ${r('Paid orders', String(d.totals.orders))}${r('Gross', money(d.totals.gross))}${r('Discounts', '- ' + money(d.totals.discount))}${r('Tax', money(d.totals.tax))}
       <div class="row big"><span>NET</span><span>${money(d.totals.net)}</span></div><hr><div class="b">By payment method</div>
       ${d.by_method.map((m: any) => r(`${METHOD_LABEL[m.method]} (${m.count})`, money(m.total))).join('')}<hr>

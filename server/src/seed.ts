@@ -22,6 +22,8 @@ export const DEFAULT_SETTINGS: Record<string, string> = {
   footer_powered_by: 'POS System is Powered by Mediumminds Technologies',
   footer_whatsapp: '+92 313 9833396',
   receipt_logo: '1', // dotted shop logo at the top of bills and receipts
+  receipt_logo_80_file: '', // uploaded replacement logo (file id) for 80mm paper; empty = built-in file
+  receipt_logo_58_file: '', // same for 58mm paper
   receipt_paper: '80', // 80 or 58 (mm)
 };
 

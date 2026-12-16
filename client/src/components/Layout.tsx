@@ -18,7 +18,7 @@ export function Layout() {
   const brand = settings.shop_name || 'Brittian Bite Fast Food';
   // Prepare the dotted receipt logo in the background so the first bill prints without waiting (works offline).
   const paper = paperOf(settings);
-  useEffect(() => { if (settings.receipt_logo !== '0') warmReceiptLogo(paper); }, [paper, settings.receipt_logo]);
+  useEffect(() => { if (settings.receipt_logo !== '0') warmReceiptLogo(settings, paper); }, [paper, settings.receipt_logo, settings.receipt_logo_80_file, settings.receipt_logo_58_file]);
   const r = user.role;
   const links: [string, string][] = [];
   if (r !== 'kitchen') links.push(['/pos', 'POS'], ['/orders', 'Orders']);
