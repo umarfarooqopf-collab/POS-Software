@@ -39,8 +39,8 @@ export default defineConfig({
         ],
       },
       workbox: {
-        // Menu photos (/menu/*.webp, ~5 MB) are precached so every terminal shows them offline.
-        globPatterns: ['**/*.{js,css,html,svg,png,webp,ico,woff2,mp3}'],
+        // Menu pictures (/menu/*.jpg, ~3 MB) are precached so every terminal shows them offline.
+        globPatterns: ['**/*.{js,css,html,svg,png,jpg,webp,ico,woff2,mp3}'],
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api\//],
         cleanupOutdatedCaches: true,

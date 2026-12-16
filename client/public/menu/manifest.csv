@@ -1,0 +1,72 @@
+file,name,category,description
+solo-1.jpg,Solo 1,Solo Deals,1 Crunch Burger + Fries + 1 Regular Drink
+solo-2.jpg,Solo 2,Solo Deals,2 Crunch Burger + Fries + 2 Regular Drink
+solo-3.jpg,Solo 3,Solo Deals,3 Crunch Burger + Fries + 3 Regular Drink
+burger-1.jpg,Burger 1,Burger Deals,1 Zinger Burger + Fries + 1 Regular Drink
+burger-2.jpg,Burger 2,Burger Deals,2 Zinger Burger + Fries + 2 Regular Drink
+burger-3.jpg,Burger 3,Burger Deals,3 Zinger Burger + Fries + 3 Regular Drink
+combo-deal.jpg,Combo Deal,Combo Deal,4 Crunch Burger + 1 Litre Cold Drink
+chinese-1.jpg,Chinese 1,Chinese Deals,Chili Dry + Rice + Chow Mein 100g + 1 Cold Drink
+chinese-2.jpg,Chinese 2,Chinese Deals,Rice + Manchurian + Chili Dry + Chow Mein 200g + 1 Ltr Drink
+chinese-3-special-combo-platter.jpg,Chinese 3 Special Combo Platter,Chinese Deals,Rice + Chow Mein + Manchurian + Chili Dry + Pasta + 1 Ltr Drink
+pizza-1.jpg,Pizza 1,Pizza Deals,2 Small Pizza + 1 Cold Drink
+pizza-2.jpg,Pizza 2,Pizza Deals,2 Medium Pizza + 1 Cold Drink
+pizza-3.jpg,Pizza 3,Pizza Deals,2 Large Pizza + 1.5 Litre Cold Drink
+chicken-corn-soup.jpg,Chicken Corn Soup,Soups,Chicken corn soup
+special-soup.jpg,Special Soup,Soups,Special soup with chicken and vegetables
+hot-and-sour-soup.jpg,Hot and Sour Soup,Soups,Hot and sour soup
+crispy-hot-wings.jpg,Crispy Hot Wings,Wings (6 pcs),6 crispy hot wings
+honey-chilli-wings.jpg,Honey Chilli Wings,Wings (6 pcs),6 honey chilli wings
+buffalo-wings.jpg,Buffalo Wings,Wings (6 pcs),6 buffalo wings
+crispy-hot-strips.jpg,Crispy Hot Strips,Strips (6 pcs),6 crispy hot chicken strips
+honey-chilli-strips.jpg,Honey Chilli Strips,Strips (6 pcs),6 honey chilli chicken strips
+buffalo-strips.jpg,Buffalo Strips,Strips (6 pcs),6 buffalo chicken strips
+chicken-nuggets.jpg,Chicken Nuggets,Starters,Chicken nuggets (6 pcs)
+plain-fries.jpg,Plain Fries,Starters,Plain fries
+pizza-fries.jpg,Pizza Fries,Starters,Fries topped with cheese and pizza toppings
+crunchy-fries.jpg,Crunchy Fries,Starters,Thick crunchy fries
+chicken-loaded-fries.jpg,Chicken Loaded Fries,Starters,"Fries loaded with chicken, sauces and herbs"
+crunchy-pasta.jpg,Crunchy Pasta,Pasta,Pasta topped with crispy chicken and sauces
+alfredo-pasta.jpg,Alfredo Pasta,Pasta,Creamy alfredo pasta
+penne-pasta.jpg,Penne Pasta,Pasta,Penne pasta in red sauce
+zinger-burger.jpg,Zinger Burger,Burgers,Zinger Burger
+patty-burger.jpg,Patty Burger,Burgers,Patty Burger
+monster-burger.jpg,Monster Burger,Burgers,Monster Burger
+afghani-sausage-burger.jpg,Afghani Sausage Burger,Burgers,Afghani Sausage Burger
+afghani-zinger-burger.jpg,Afghani Zinger Burger,Burgers,Afghani Zinger Burger
+afghani-tikka-burger.jpg,Afghani Tikka Burger,Burgers,Afghani Tikka Burger
+crunch-burger.jpg,Crunch Burger,Burgers,Crunch Burger
+tower-burger.jpg,Tower Burger,Burgers,Tower Burger
+honey-chilli-burger.jpg,Honey Chilli Burger,Burgers,Honey Chilli Burger
+buffalo-burger.jpg,Buffalo Burger,Burgers,Buffalo Burger
+shawarma-chicken.jpg,Shawarma Chicken,Rolls / Wraps,Chicken shawarma in pita
+zinger-shawarma.jpg,Zinger Shawarma,Rolls / Wraps,Zinger shawarma in pita
+malai-boti-shawarma.jpg,Malai Boti Shawarma,Rolls / Wraps,Malai boti shawarma in pita
+zinger-paratha-roll.jpg,Zinger Paratha Roll,Rolls / Wraps,Zinger paratha roll
+chicken-paratha-roll.jpg,Chicken Paratha Roll,Rolls / Wraps,Chicken paratha roll
+malai-boti-paratha-roll.jpg,Malai Boti Paratha Roll,Rolls / Wraps,Malai boti paratha roll
+zinger-wrap.jpg,Zinger Wrap,Rolls / Wraps,Zinger wrap
+turkish-wrap.jpg,Turkish Wrap,Rolls / Wraps,"Turkish wrap with chicken, fries and sauce"
+special-wrap.jpg,Special Wrap,Rolls / Wraps,Special loaded wrap
+grilled-chicken.jpg,Grilled Chicken,Grilled Chicken,"Grilled chicken with tarragon, Moroccan or mushroom sauce"
+fried-rice.jpg,Fried Rice,Chinese,Vegetable fried rice
+chicken-fried-rice.jpg,Chicken Fried Rice,Chinese,Chicken fried rice
+chicken-chowmein.jpg,Chicken Chowmein,Chinese,Chicken chowmein
+manchurian-with-rice.jpg,Manchurian With Rice,Chinese,Manchurian with rice
+chicken-chilli-dry-with-rice.jpg,Chicken Chilli Dry With Rice,Chinese,Chicken chilli dry with rice
+club-fried-egg-chicken-sandwich.jpg,Club Fried Egg Chicken Sandwich,Sandwiches,Club sandwich with fried egg and chicken
+bbq-sandwich.jpg,BBQ Sandwich,Sandwiches,BBQ chicken sandwich
+chicken-fries-chicken-sandwich.jpg,Chicken Fries Chicken Sandwich,Sandwiches,Chicken sandwich with fries
+mix-chicken-sandwich.jpg,Mix Chicken Sandwich,Sandwiches,Mixed chicken sandwich with cheese and vegetables
+chicken-tikka-pizza.jpg,Chicken Tikka Pizza,Pizza,Chicken Tikka Pizza
+fajita-pizza.jpg,Fajita Pizza,Pizza,Fajita Pizza
+cheese-lover-pizza.jpg,Cheese Lover Pizza,Pizza,Cheese Lover Pizza
+creamy-melt-pizza.jpg,Creamy Melt Pizza,Pizza,Creamy Melt Pizza
+special-pizza.jpg,Special Pizza,Pizza,Special Pizza
+kabab-stuff-pizza.jpg,Kabab Stuff Pizza,Pizza,Kabab Stuff Pizza
+crown-crust-pizza.jpg,Crown Crust Pizza,Pizza,Crown Crust Pizza
+mint-margarita.jpg,Mint Margarita,Drinks,Mint margarita
+mango-shake.jpg,Mango Shake,Drinks,Mango shake
+oreo-shake.jpg,Oreo Shake,Drinks,Oreo shake
+banana-shake.jpg,Banana Shake,Drinks,Banana shake
+special-tea.jpg,Special Tea,Drinks,Special tea

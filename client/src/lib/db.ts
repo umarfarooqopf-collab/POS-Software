@@ -35,7 +35,7 @@ export interface Product extends Synced {
   description: string | null;
   price: number;
   image_id: string | null;
-  image_url?: string | null; // built-in photo (/menu/*.webp)
+  image_url?: string | null; // picture shipped with the app (/menu/<slug>.jpg)
   deal_items: string | null; // JSON DealLine[]
   variants?: string | null; // JSON Variants: the POS asks which one when tapped
   active: number;
