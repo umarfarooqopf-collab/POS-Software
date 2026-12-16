@@ -46,7 +46,7 @@ export function OwnerOrders() {
     } catch { /* banner/error shown by ownerGet */ } finally { setLoadingMore(false); }
   }
 
-  const activeFilters = [f.method && (f.method === 'cash' ? 'Cash' : 'Easypaisa'), f.status && { paid: 'Paid', open: 'Unpaid', void: 'Void' }[f.status]].filter(Boolean);
+  const activeFilters = [f.method && (f.method === 'cash' ? 'Cash' : 'Easypaisa'), f.status && { paid: 'Paid', open: 'Unpaid', void: 'Cancelled' }[f.status]].filter(Boolean);
   const paidTotal = rows.filter((r) => r.status === 'paid').reduce((s, r) => s + r.total, 0);
 
   return (
@@ -131,7 +131,7 @@ function FilterSheet({ value, onClose, onApply }: { value: Filters; onClose: () 
       <h3 className="mb-2 mt-4 text-sm font-bold text-slate-500">Payment method</h3>
       <Seg value={f.method} onChange={(method) => setF({ ...f, method })} options={[['', 'All'], ['cash', 'Cash'], ['easypaisa', 'Easypaisa']]} />
       <h3 className="mb-2 mt-4 text-sm font-bold text-slate-500">Status</h3>
-      <Seg value={f.status} onChange={(status) => setF({ ...f, status })} options={[['', 'All'], ['paid', 'Paid'], ['open', 'Unpaid'], ['void', 'Void']]} />
+      <Seg value={f.status} onChange={(status) => setF({ ...f, status })} options={[['', 'All'], ['paid', 'Paid'], ['open', 'Unpaid'], ['void', 'Cancelled']]} />
     </Sheet>
   );
 }
@@ -215,7 +215,7 @@ function OrderSheet({ id, onClose }: { id: string; onClose: () => void }) {
                 </div>
               ))}
               {o!.paid_at && row('Paid', <>{fmtDateTime(o!.paid_at)}<div className="text-xs text-slate-500">by {o!.paid_by_name || '?'}</div></>)}
-              {o!.status === 'void' && row('Void reason', o!.void_reason || '—')}
+              {o!.status === 'void' && row('Cancel reason', o!.void_reason || '—')}
             </div>
           </section>
           {o!.notes && <p className="rounded-xl bg-amber-50 p-3 text-sm">Note: {o!.notes}</p>}

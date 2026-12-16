@@ -34,7 +34,7 @@ export function OrderPopup({ orderId, onClose, onPay, onEdit, onVoided }: {
   const due = round2(Math.max(0, order.total - paid));
   const Icon = TYPE_ICON[order.type];
   const status =
-    order.status === 'void' ? <Badge color="red">Void{order.void_reason ? `: ${order.void_reason}` : ''}</Badge>
+    order.status === 'void' ? <Badge color="red">Cancelled{order.void_reason ? `: ${order.void_reason}` : ''}</Badge>
     : order.status === 'paid' ? <Badge color="green">Paid</Badge>
     : paid > 0 ? <Badge color="yellow">Part paid · {money(due)} due</Badge>
     : <Badge color="orange">Not paid</Badge>;
@@ -44,7 +44,7 @@ export function OrderPopup({ orderId, onClose, onPay, onEdit, onVoided }: {
       <VoidOrderModal orderNo={order.order_no} onClose={() => setVoiding(false)}
         onVoid={async (reason) => {
           await voidOrder(order.id, reason, user);
-          toast(`${order.order_no} voided`);
+          toast(`${order.order_no} cancelled`);
           setVoiding(false);
           onVoided(order.id);
         }} />
@@ -54,7 +54,7 @@ export function OrderPopup({ orderId, onClose, onPay, onEdit, onVoided }: {
   return (
     <Modal title={`Order ${order.order_no}`} onClose={onClose}
       footer={<div className="flex w-full flex-wrap justify-end gap-2">
-        {isOpen && payer && <Btn kind="danger" className="mr-auto" onClick={() => setVoiding(true)}>Void order</Btn>}
+        {isOpen && payer && <Btn kind="danger" className="mr-auto" onClick={() => setVoiding(true)}>Cancel Order</Btn>}
         <Btn onClick={onClose}>Close</Btn>
         {order.status !== 'void' && (
           <Btn onClick={() => (order.status === 'paid' ? printReceipt(order, items, pays, settings) : printBill(order, items, settings))}>Print bill</Btn>
@@ -125,18 +125,18 @@ export function VoidOrderModal({ orderNo, onVoid, onClose }: { orderNo: string; 
       }
       await onVoid(`${reason.trim()} (approved by ${approver})`);
     } catch (e: any) {
-      toast(e?.message || 'Could not void', 'error');
+      toast(e?.message || 'Could not cancel the order', 'error');
     } finally {
       setBusy(false);
     }
   };
   return (
-    <Modal title={`Void order ${orderNo}`} onClose={onClose}
-      footer={<><Btn onClick={onClose}>Cancel</Btn><Btn kind="danger" disabled={busy || !reason.trim() || (needPin && pin.length < 4)} onClick={submit}>Void order</Btn></>}>
+    <Modal title={`Cancel Order ${orderNo}`} onClose={onClose}
+      footer={<><Btn onClick={onClose}>Keep order</Btn><Btn kind="danger" disabled={busy || !reason.trim() || (needPin && pin.length < 4)} onClick={submit}>Cancel Order</Btn></>}>
       <p className="mb-3 text-slate-600">The order is cancelled and its table is freed. This is recorded in the audit log.</p>
       <Field label="Reason"><input className={inputCls} value={reason} onChange={(e) => setReason(e.target.value)} autoFocus /></Field>
       {needPin && (
-        <Field label="Manager PIN" hint="An admin or the super admin must approve a void.">
+        <Field label="Manager PIN" hint="A manager (Reception or Super Admin) must approve cancelling an order.">
           <input className={inputCls} type="password" inputMode="numeric" autoComplete="off" maxLength={8} value={pin}
             onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} onKeyDown={(e) => e.key === 'Enter' && submit()} />
         </Field>

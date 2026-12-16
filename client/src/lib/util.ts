@@ -37,6 +37,8 @@ export const ROLE_LABEL: Record<string, string> = {
   order_taker: 'Order Taker',
   kitchen: 'Kitchen',
 };
+/** Order status as staff see it ('void' is stored, shown as Cancelled). */
+export const STATUS_LABEL: Record<string, string> = { open: 'Open', paid: 'Paid', void: 'Cancelled' };
 export const TYPE_LABEL: Record<string, string> = { dine_in: 'Dine-in', takeaway: 'Takeaway', delivery: 'Delivery' };
 /** Retired methods (old data) are shown as Easypaisa; the server also migrates them. */
 export const METHOD_LABEL: Record<string, string> = { cash: 'Cash', easypaisa: 'Easypaisa', jazzcash: 'Easypaisa', bank: 'Easypaisa' };

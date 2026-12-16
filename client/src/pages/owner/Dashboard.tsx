@@ -67,7 +67,7 @@ export function OwnerDashboard() {
             {(d.open.count > 0 || d.voids.count > 0) && (
               <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 border-t border-slate-200 pt-3 text-sm text-slate-600">
                 {d.open.count > 0 && <span>Unpaid: <b className="text-amber-700">{d.open.count} · {money(d.open.amount)}</b></span>}
-                {d.voids.count > 0 && <span>Voided: <b className="text-red-700">{d.voids.count} · {money(d.voids.amount)}</b></span>}
+                {d.voids.count > 0 && <span>Cancelled: <b className="text-red-700">{d.voids.count} · {money(d.voids.amount)}</b></span>}
               </div>
             )}
           </Card>

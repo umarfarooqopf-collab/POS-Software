@@ -31,7 +31,7 @@ export function AuditPage() {
         {tab === 'audit' && (
           <select className={inputCls + ' w-auto'} value={action} onChange={(e) => setAction(e.target.value)}>
             <option value="">All actions</option>
-            {['login', 'order.void', 'order.discount', 'shift.close', 'user.', 'product.', 'category.', 'table.', 'stock.', 'settings.', 'device.'].map((a) => <option key={a} value={a}>{a}</option>)}
+            {['login', 'order.void', 'order.discount', 'shift.close', 'user.', 'product.', 'category.', 'table.', 'stock.', 'settings.', 'device.'].map((a) => <option key={a} value={a}>{a === 'order.void' ? 'order.void (cancelled orders)' : a}</option>)}
           </select>
         )}
       </div>

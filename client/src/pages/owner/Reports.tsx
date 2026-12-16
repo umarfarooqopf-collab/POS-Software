@@ -40,7 +40,7 @@ export function OwnerReports() {
       <table>${r('Paid orders', String(d.totals.orders))}${r('Gross', money(d.totals.gross))}${r('Discounts', '- ' + money(d.totals.discount))}${r('Tax', money(d.totals.tax))}${r('Net sales', money(d.totals.net), true)}</table>
       <h3>By payment method</h3><table>${d.by_method.map((m) => r(`${METHOD_LABEL[m.method] || m.method} (${m.count})`, money(m.total))).join('') || r('None', '')}</table>
       <h3>By order type</h3><table>${d.by_type.map((t) => r(`${TYPE_LABEL[t.type] || t.type} (${t.orders})`, money(t.total))).join('') || r('None', '')}</table>
-      <h3>Other</h3><table>${r('Voided orders', `${d.voids.count} · ${money(d.voids.amount)}`)}${r('Still unpaid', `${d.open.count} · ${money(d.open.amount)}`)}</table>
+      <h3>Other</h3><table>${r('Cancelled orders', `${d.voids.count} · ${money(d.voids.amount)}`)}${r('Still unpaid', `${d.open.count} · ${money(d.open.amount)}`)}</table>
       <h3>Items sold</h3><table>${d.by_item.map((i) => r(`${i.qty} × ${i.name}`, money(i.amount))).join('') || r('None', '')}</table>
       <p class="s">Generated ${escHtml(fmtDateTime(new Date().toISOString()))}</p>`);
   }
@@ -52,7 +52,7 @@ export function OwnerReports() {
       { section: 'Totals', name: 'Discounts', count: '', amount: d.totals.discount },
       { section: 'Totals', name: 'Tax', count: '', amount: d.totals.tax },
       { section: 'Totals', name: 'Net sales', count: '', amount: d.totals.net },
-      { section: 'Totals', name: 'Voided', count: d.voids.count, amount: d.voids.amount },
+      { section: 'Totals', name: 'Cancelled', count: d.voids.count, amount: d.voids.amount },
       { section: 'Totals', name: 'Unpaid', count: d.open.count, amount: d.open.amount },
       ...d.by_method.map((m) => ({ section: 'Payment method', name: METHOD_LABEL[m.method] || m.method, count: m.count, amount: m.total })),
       ...d.by_type.map((t) => ({ section: 'Order type', name: TYPE_LABEL[t.type] || t.type, count: t.orders, amount: t.total })),
@@ -111,7 +111,7 @@ export function OwnerReports() {
                   <Line a="Gross" b={money(z.data.totals.gross)} />
                   <Line a="Discounts" b={`- ${money(z.data.totals.discount)}`} />
                   {z.data.totals.tax > 0 && <Line a="Tax" b={money(z.data.totals.tax)} />}
-                  <Line a="Voided" b={`${z.data.voids.count} · ${money(z.data.voids.amount)}`} />
+                  <Line a="Cancelled" b={`${z.data.voids.count} · ${money(z.data.voids.amount)}`} />
                   <Line a="Still unpaid" b={`${z.data.open.count} · ${money(z.data.open.amount)}`} />
                 </dl>
               </Card>

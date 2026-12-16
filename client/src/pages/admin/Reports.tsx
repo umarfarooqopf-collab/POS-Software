@@ -3,7 +3,7 @@ import { api } from '../../lib/api';
 import { useSettings } from '../../lib/hooks';
 import { creditFooter, logoHtml, paperOf, printHtml } from '../../lib/print';
 import { imageUrl } from '../../lib/image';
-import { METHOD_LABEL, TYPE_LABEL, downloadFile, fmtDateTime, money, toCsv } from '../../lib/util';
+import { STATUS_LABEL, METHOD_LABEL, TYPE_LABEL, downloadFile, fmtDateTime, money, toCsv } from '../../lib/util';
 import { Badge, Btn, Empty, inputCls, toast } from '../../components/ui';
 
 const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
@@ -61,7 +61,7 @@ export function ReportsPage() {
       <div class="row big"><span>NET</span><span>${money(d.totals.net)}</span></div><hr><div class="b">By payment method</div>
       ${d.by_method.map((m: any) => r(`${METHOD_LABEL[m.method]} (${m.count})`, money(m.total))).join('')}<hr>
       <div class="b">By order type</div>${d.by_type.map((t: any) => r(`${TYPE_LABEL[t.type]} (${t.orders})`, money(t.total))).join('')}<hr>
-      ${r('Voided orders', `${d.voids.count} / ${money(d.voids.amount)}`)}${r('Still open', `${d.open.count} / ${money(d.open.amount)}`)}<hr>
+      ${r('Cancelled orders', `${d.voids.count} / ${money(d.voids.amount)}`)}${r('Still open', `${d.open.count} / ${money(d.open.amount)}`)}<hr>
       <div class="b">Items</div>${d.by_item.map((i: any) => r(`${i.qty} x ${i.name}`, money(i.amount))).join('')}
       <hr><div class="c s">Printed ${fmtDateTime(new Date().toISOString())}</div>${creditFooter(settings)}<div class="c s">&nbsp;</div>`, 'Z report', paperOf(settings));
   }
@@ -88,7 +88,7 @@ export function ReportsPage() {
             <Stat label="Net sales" value={money(data.totals.net)} big />
             <Stat label="Paid orders" value={data.totals.orders} />
             <Stat label="Discounts" value={money(data.totals.discount)} />
-            <Stat label="Voided" value={`${data.voids.count} · ${money(data.voids.amount)}`} />
+            <Stat label="Cancelled" value={`${data.voids.count} · ${money(data.voids.amount)}`} />
             <Stat label="Open (unpaid)" value={`${data.open.count} · ${money(data.open.amount)}`} />
           </div>
           <div className="mb-3 flex gap-2"><Btn kind="dark" onClick={printZ}>Print Z report (80mm)</Btn></div>
@@ -120,7 +120,7 @@ export function ReportsPage() {
                       <td className="p-2 font-semibold">{o.order_no}</td>
                       <td>{fmtDateTime(o.created_at)}</td>
                       <td>{TYPE_LABEL[o.type]} {o.table_name || o.customer_name || ''}</td>
-                      <td><Badge color={o.status === 'paid' ? 'green' : o.status === 'void' ? 'red' : 'orange'}>{o.status}</Badge></td>
+                      <td><Badge color={o.status === 'paid' ? 'green' : o.status === 'void' ? 'red' : 'orange'}>{STATUS_LABEL[o.status] || o.status}</Badge></td>
                       <td>{o.created_by_name}{o.paid_by_name && ` / ${o.paid_by_name}`}</td>
                       <td>{o.payments.map((p: any, i: number) => (
                         <div key={i}>{METHOD_LABEL[p.method]} {money(p.amount)} {p.reference && <span className="text-slate-500">ref {p.reference}</span>}

@@ -6,7 +6,7 @@ import { useSession, canPay } from '../lib/session';
 import { useSettings } from '../lib/hooks';
 import { printBill, printReceipt } from '../lib/print';
 import { imageUrl } from '../lib/image';
-import { METHOD_LABEL, TYPE_LABEL, cls, fmtDateTime, money } from '../lib/util';
+import { STATUS_LABEL, METHOD_LABEL, TYPE_LABEL, cls, fmtDateTime, money } from '../lib/util';
 import { Badge, Btn, Empty, Modal, inputCls } from '../components/ui';
 import { PaymentModal } from '../components/PaymentModal';
 
@@ -25,7 +25,7 @@ export function OrdersPage() {
     <div className="mx-auto max-w-5xl p-3">
       <div className="mb-3 flex flex-wrap items-center gap-2">
         {(['open', 'paid', 'void', 'all'] as const).map((st) => (
-          <Btn key={st} kind={status === st ? 'dark' : 'secondary'} onClick={() => setStatus(st)} className="capitalize">{st}</Btn>
+          <Btn key={st} kind={status === st ? 'dark' : 'secondary'} onClick={() => setStatus(st)} className="capitalize">{st === 'void' ? 'Cancelled' : st}</Btn>
         ))}
         <input className={cls(inputCls, 'max-w-xs')} placeholder="Search order no, table, phone…" value={q} onChange={(e) => setQ(e.target.value)} />
         <span className="ml-auto text-sm text-slate-500">Last 3 days on this device. Older: Reports.</span>
@@ -68,7 +68,7 @@ function OrderDetail({ id, onClose }: { id: string; onClose: () => void }) {
         {order.status === 'open' && canPay(user.role) && <Btn kind="success" onClick={() => setPaying(true)}>Take payment</Btn>}
       </>}>
       <div className="mb-3 grid gap-1 text-sm sm:grid-cols-2">
-        <div><b>Status:</b> <Badge color={STATUS_COLOR[order.status]}>{order.status}</Badge> {order.void_reason && `(${order.void_reason})`}</div>
+        <div><b>Status:</b> <Badge color={STATUS_COLOR[order.status]}>{STATUS_LABEL[order.status] || order.status}</Badge> {order.void_reason && `(${order.void_reason})`}</div>
         <div><b>Type:</b> {TYPE_LABEL[order.type]} {order.table_name && `· ${order.table_name}`}</div>
         <div><b>Created:</b> {fmtDateTime(order.created_at)} by {order.created_by_name}</div>
         {order.paid_at && <div><b>Paid:</b> {fmtDateTime(order.paid_at)} by {order.paid_by_name}</div>}

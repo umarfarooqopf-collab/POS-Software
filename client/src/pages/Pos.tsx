@@ -258,7 +258,7 @@ export function PosPage() {
                 {!i.ticket_id && <button className="font-semibold text-sky-700" onClick={() => setModal({ note: i.id })}>{i.notes ? 'Edit note' : '+ Note'}</button>}
                 {!i.ticket_id && <button className="font-semibold text-red-600" onClick={() => removeItem(i.id)}>Remove</button>}
                 {i.ticket_id && !i.voided && payer && (
-                  <button className="font-semibold text-red-600" onClick={() => confirm(`Void ${i.name}? The kitchen already has it.`) && updateItem(i.id, { voided: 1 })}>Void item</button>
+                  <button className="font-semibold text-red-600" onClick={() => confirm(`Cancel ${i.name}? The kitchen already has it.`) && updateItem(i.id, { voided: 1 })}>Cancel item</button>
                 )}
               </div>
             </div>
@@ -281,7 +281,7 @@ export function PosPage() {
           </Btn>
           {payer && <Btn kind="success" className="col-span-2 py-3 text-lg" disabled={busy || !live.length} onClick={pay}>Pay {money(t.total)}</Btn>}
           <Btn disabled={busy || !live.length} onClick={bill}>Print bill</Btn>
-          {payer && isExisting ? <Btn kind="danger" onClick={() => setModal('void')}>Void order</Btn> : <span />}
+          {payer && isExisting ? <Btn kind="danger" onClick={() => setModal('void')}>Cancel Order</Btn> : <span />}
         </div>
       </aside>
 
@@ -322,7 +322,7 @@ export function PosPage() {
       )}
       {modal === 'void' && <VoidOrderModal orderNo={cart.order_no || ''} onClose={() => setModal(null)} onVoid={async (reason) => {
         await voidOrder(cart.order_id!, reason, user);
-        toast(`${cart.order_no} voided`);
+        toast(`${cart.order_no} cancelled`);
         setCart(emptyCart(cart.type));
         setModal(null);
       }} />}
