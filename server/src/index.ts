@@ -13,6 +13,7 @@ import { syncRouter } from './routes/sync';
 import { adminRouter } from './routes/admin';
 import { reportsRouter } from './routes/reports';
 import { filesRouter } from './routes/files';
+import { ownerRouter } from './routes/owner';
 
 const app = express();
 app.set('trust proxy', true);
@@ -63,6 +64,7 @@ app.use('/api', (req, _res, next) => {
 });
 app.use('/api', authRouter);
 app.use('/api', filesRouter);
+app.use('/api', ownerRouter); // before the routers that use router-level role checks
 app.use('/api', syncRouter);
 app.use('/api', adminRouter);
 app.use('/api', reportsRouter);

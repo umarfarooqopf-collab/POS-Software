@@ -143,14 +143,13 @@ export function printKitchenTicket(t: Ticket) {
 }
 
 export function printShiftReport(sh: Shift, sum: ShiftSummary, s: Settings, devicePrefix: string) {
-  const methods = ['cash', 'easypaisa', 'jazzcash', 'bank'];
+  const methods = ['cash', 'easypaisa'];
   const diff = sh.counted_cash != null ? sh.counted_cash - sum.expectedCash : null;
   printHtml(`${header(s)}<hr><div class="c big">SHIFT REPORT</div>
     <div>Cashier: ${esc(sh.user_name)}</div><div>Terminal: ${esc(devicePrefix)}</div>
     <div>Opened: ${esc(fmtDateTime(sh.opened_at))}</div><div>Closed: ${esc(fmtDateTime(sh.closed_at) || '- (still open)')}</div><hr>
     <div class="b">Payments by method</div>
     ${methods.map((m) => `<div class="row"><span>${METHOD_LABEL[m]} (${sum.byMethod[m]?.count || 0})</span><span>${money(sum.byMethod[m]?.total || 0)}</span></div>`).join('')}
-    ${Object.entries(sum.bankBreakdown).map(([b, v]) => `<div class="row s"><span>&nbsp; ${esc(b)}</span><span>${money(v)}</span></div>`).join('')}
     <div class="row b"><span>Total taken</span><span>${money(sum.totalTaken)}</span></div>
     <div class="row"><span>Orders paid</span><span>${sum.orders}</span></div><hr>
     <div class="row"><span>Opening cash</span><span>${money(sh.opening_cash)}</span></div>

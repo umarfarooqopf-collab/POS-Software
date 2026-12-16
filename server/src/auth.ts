@@ -6,7 +6,7 @@ import { config } from './config';
 import { q, now } from './db';
 import { HttpError } from './util';
 
-export const ROLES = ['super_admin', 'admin', 'cashier', 'order_taker', 'kitchen'] as const;
+export const ROLES = ['super_admin', 'owner', 'reception', 'admin', 'cashier', 'order_taker', 'kitchen'] as const;
 export type Role = (typeof ROLES)[number];
 
 export interface AuthUser {
@@ -14,7 +14,11 @@ export interface AuthUser {
   name: string;
   role: Role;
   is_super: boolean;
+  must_change?: boolean;
 }
+
+/** Runs the restaurant: menu, stock, tables, reports, settings and staff (reception has the most rights after super admin). */
+export const isManagerRole = (r: Role) => r === 'super_admin' || r === 'admin' || r === 'reception';
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
@@ -37,8 +41,9 @@ export function validPin(pin: unknown): pin is string {
   return typeof pin === 'string' && /^\d{4,8}$/.test(pin);
 }
 
-export function signToken(u: { id: string; token_version: number }) {
-  return jwt.sign({ sub: u.id, tv: u.token_version }, config.jwtSecret, { expiresIn: `${config.tokenDays}d` });
+/** remember = "keep me logged in" (TOKEN_DAYS, default 30 days); otherwise the session lasts 12 hours. */
+export function signToken(u: { id: string; token_version: number }, remember = true) {
+  return jwt.sign({ sub: u.id, tv: u.token_version }, config.jwtSecret, { expiresIn: remember ? `${config.tokenDays}d` : '12h' });
 }
 
 /** Verifies the bearer token and re-reads the user every request, so disabling a user takes effect at once. */
@@ -53,10 +58,12 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
     } catch {
       throw new HttpError(401, 'Session expired, log in again');
     }
-    const rows = await q('SELECT id, name, role, is_super, active, token_version, deleted_at FROM users WHERE id = ?', [payload.sub]);
+    const rows = await q('SELECT id, name, role, is_super, active, token_version, deleted_at, must_change FROM users WHERE id = ?', [payload.sub]);
     const u = rows[0];
     if (!u || !u.active || u.deleted_at || u.token_version !== payload.tv) throw new HttpError(401, 'User disabled or session revoked');
-    req.user = { id: u.id, name: u.name, role: u.role, is_super: !!u.is_super };
+    req.user = { id: u.id, name: u.name, role: u.role, is_super: !!u.is_super, must_change: !!u.must_change };
+    // A temporary PIN/password must be replaced before anything else works.
+    if (u.must_change && !req.originalUrl.startsWith('/api/auth/')) throw new HttpError(403, 'Set your own PIN and password first (temporary login).');
     const dev = req.headers['x-device-id'];
     if (typeof dev === 'string' && dev.length === 36) req.deviceId = dev;
     next();
@@ -73,12 +80,15 @@ export function requireRole(...roles: Role[]) {
   };
 }
 
+/** What each role may do with orders. The owner is read-only: none of these. */
 export const can = {
-  takePayment: (r: Role) => r === 'super_admin' || r === 'admin' || r === 'cashier',
-  createOrder: (r: Role) => r !== 'kitchen',
-  discount: (r: Role) => r === 'super_admin' || r === 'admin' || r === 'cashier',
-  voidOrder: (r: Role) => r === 'super_admin' || r === 'admin' || r === 'cashier',
-  kitchen: (r: Role) => r === 'super_admin' || r === 'admin' || r === 'kitchen' || r === 'cashier' || r === 'order_taker',
+  takePayment: (r: Role) => isManagerRole(r) || r === 'cashier',
+  createOrder: (r: Role) => r !== 'kitchen' && r !== 'owner',
+  discount: (r: Role) => isManagerRole(r) || r === 'cashier',
+  voidOrder: (r: Role) => isManagerRole(r) || r === 'cashier',
+  kitchen: (r: Role) => r !== 'owner',
+  /** Move a ticket to preparing/ready (others may only mark served). */
+  cook: (r: Role) => r === 'kitchen' || isManagerRole(r),
 };
 
 export async function audit(

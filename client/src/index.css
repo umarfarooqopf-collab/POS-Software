@@ -5,3 +5,23 @@ body { -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
 button { touch-action: manipulation; }
 @keyframes flash { 0%, 100% { background-color: #fff7ed; } 50% { background-color: #fed7aa; } }
 .flash-new { animation: flash 1.2s ease-in-out infinite; }
+
+/* Owner phone app */
+html.owner-mode, html.owner-mode body { background: #f1f5f9; }
+html.owner-mode body { overflow-x: clip; }
+@keyframes sheet-up { from { transform: translateY(100%); } to { transform: translateY(0); } }
+.owner-sheet { position: relative; animation: sheet-up 0.22s ease-out; }
+#owner-print { display: none; }
+@media print {
+  html.owner-mode #root { display: none !important; }
+  #owner-print { display: block; font: 12pt/1.4 system-ui, sans-serif; color: #000; }
+  #owner-print h1 { font-size: 18pt; margin: 0 0 2pt; }
+  #owner-print h2 { font-size: 13pt; margin: 0 0 10pt; font-weight: 600; }
+  #owner-print h3 { font-size: 12pt; margin: 12pt 0 4pt; border-bottom: 1px solid #000; }
+  #owner-print table { width: 100%; border-collapse: collapse; }
+  #owner-print td { padding: 2pt 0; border-bottom: 1px solid #ddd; vertical-align: top; }
+  #owner-print .r { text-align: right; white-space: nowrap; padding-left: 8pt; }
+  #owner-print .b td { font-weight: 700; font-size: 13pt; }
+  #owner-print .s { margin-top: 14pt; font-size: 9pt; color: #555; }
+  @page { margin: 14mm; }
+}

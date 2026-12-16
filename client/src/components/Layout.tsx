@@ -1,5 +1,5 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { logout, useSession, isManager, canPay } from '../lib/session';
+import { logout, useSession, isManager, canPay, canManageStaff } from '../lib/session';
 import { getPrefix } from '../lib/device';
 import { ROLE_LABEL, cls } from '../lib/util';
 import { SyncBadge } from './SyncBadge';
@@ -25,7 +25,7 @@ export function Layout() {
   links.push(['/kitchen', 'Kitchen']);
   if (canPay(r)) links.push(['/shift', 'Shift']);
   if (isManager(r)) links.push(['/admin/menu', 'Menu'], ['/admin/tables', 'Tables'], ['/admin/stock', 'Stock'], ['/admin/reports', 'Reports']);
-  if (r === 'super_admin') links.push(['/admin/users', 'Users'], ['/admin/settings', 'Settings'], ['/admin/audit', 'Audit']);
+  if (canManageStaff(r)) links.push(['/admin/users', 'Users'], ['/admin/settings', 'Settings'], ['/admin/audit', 'Audit']);
   if (isManager(r)) links.push(['/admin/devices', 'Devices']);
 
   return (
@@ -44,9 +44,9 @@ export function Layout() {
           ))}
         </nav>
         <SyncBadge />
-        <div className="hidden text-right leading-tight md:block">
-          <div className="text-sm font-bold">{user.name}{user.offline && <span className="ml-1 text-xs text-amber-400">(offline login)</span>}</div>
-          <div className="text-xs text-slate-400">{ROLE_LABEL[r]} · {getPrefix() || 'no terminal id'}</div>
+        <div className="max-w-[8rem] text-right leading-tight sm:max-w-[12rem]">
+          <div className="truncate text-sm font-bold">{user.name}{user.offline && <span className="ml-1 text-xs text-amber-400">(offline)</span>}</div>
+          <div className="truncate text-xs text-orange-300">{ROLE_LABEL[r]}<span className="hidden text-slate-400 md:inline"> · {getPrefix() || 'no terminal id'}</span></div>
         </div>
         <button className="min-h-[44px] rounded-lg bg-slate-700 px-4 py-3 text-sm font-semibold hover:bg-slate-600"
           onClick={() => { logout(); nav('/login'); }}>Logout</button>

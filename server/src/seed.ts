@@ -3,6 +3,7 @@ import { q, withTx, nextSeq, cq, now } from './db';
 import { hashPassword, hashPin, pinLookup } from './auth';
 import { uuid } from './util';
 import { menuImageFor } from './menuImages';
+import crypto from 'node:crypto';
 
 export const BRAND = 'Brittian Bite Fast Food';
 const OLD_DEFAULT_NAME = 'Your Restaurant Name';
@@ -368,5 +369,64 @@ export async function runSeed() {
       await cq(c, 'INSERT INTO settings (k, v, created_at, updated_at, seq) VALUES (?,?,?,?,0)', ['_seed_tables_v2', t, t, t]);
     });
     console.log('[seed] 2 more tables added');
+  }
+  // 10. Payment methods are now Cash and Easypaisa only: old JazzCash / bank transfer payments become Easypaisa.
+  //     (The bank name is kept in the reference. Each row gets its own seq so every terminal picks it up.)
+  if (!(await flag('_migrate_methods_v1'))) {
+    let moved = 0;
+    await withTx(async (c) => {
+      const rows = await cq<{ id: string }>(c, "SELECT id FROM payments WHERE method IN ('jazzcash', 'bank')");
+      for (const r of rows) {
+        await cq(c, `UPDATE payments SET method = 'easypaisa', reference = COALESCE(NULLIF(reference, ''), bank_name), bank_name = NULL,
+          updated_at = ?, seq = ? WHERE id = ?`, [t, await nextSeq(c), r.id]);
+        moved++;
+      }
+      // Closed shifts store their totals per method: merge the retired methods into Easypaisa.
+      const shifts = await cq<{ id: string; totals: string }>(c, "SELECT id, totals FROM shifts WHERE totals LIKE '%jazzcash%' OR totals LIKE '%\"bank\"%'");
+      for (const sh of shifts) {
+        let tot: Record<string, { count: number; total: number }> = {};
+        try { tot = JSON.parse(sh.totals || '{}'); } catch { continue; }
+        const e = tot.easypaisa || { count: 0, total: 0 };
+        for (const m of ['jazzcash', 'bank']) {
+          if (!tot[m]) continue;
+          e.count += Number(tot[m].count) || 0;
+          e.total = Math.round((e.total + (Number(tot[m].total) || 0)) * 100) / 100;
+          delete tot[m];
+        }
+        tot.easypaisa = e;
+        await cq(c, 'UPDATE shifts SET totals = ?, updated_at = ?, seq = ? WHERE id = ?', [JSON.stringify(tot), t, await nextSeq(c), sh.id]);
+      }
+      await cq(c, 'INSERT INTO settings (k, v, created_at, updated_at, seq) VALUES (?,?,?,?,0)', ['_migrate_methods_v1', t, t, t]);
+    });
+    console.log(`[seed] payment methods: ${moved} old online payments are now Easypaisa`);
+  }
+
+  // 11. Owner (Saeed Khan) and Reception accounts with temporary logins. The temporary PIN/password are kept
+  //     (not synced) until the super admin opens Users once; both must be changed at first login.
+  if (!(await flag('_seed_roles_v1'))) {
+    const created: { name: string; role: string; username: string; pin: string; password: string }[] = [];
+    await withTx(async (c) => {
+      for (const u of [{ name: 'Saeed Khan', role: 'owner', username: 'saeed' }, { name: 'Reception', role: 'reception', username: 'reception' }]) {
+        const exists = await cq(c, 'SELECT id FROM users WHERE role = ? AND deleted_at IS NULL LIMIT 1', [u.role]);
+        if (exists.length) continue;
+        let username = u.username;
+        for (let i = 2; (await cq(c, 'SELECT id FROM users WHERE LOWER(username) = ? AND deleted_at IS NULL', [username])).length; i++) username = `${u.username}${i}`;
+        let pin = '';
+        do pin = String(crypto.randomInt(100000, 1000000));
+        while ((await cq(c, 'SELECT id FROM users WHERE pin_lookup = ?', [pinLookup(pin)])).length);
+        const password = crypto.randomBytes(6).toString('base64url'); // 8 characters
+        await cq(c,
+          `INSERT INTO users (id, name, username, role, pin_hash, pin_lookup, password_hash, active, is_super, must_change, created_at, updated_at, seq)
+           VALUES (?,?,?,?,?,?,?,1,0,1,?,?,?)`,
+          [uuid(), u.name, username, u.role, await hashPin(pin), pinLookup(pin), await hashPassword(password), t, t, await nextSeq(c)]);
+        created.push({ name: u.name, role: u.role, username, pin, password });
+      }
+      if (created.length) {
+        await cq(c, `INSERT INTO settings (k, v, created_at, updated_at, seq) VALUES ('_temp_credentials', ?, ?, ?, 0)
+          ON DUPLICATE KEY UPDATE v = VALUES(v)`, [JSON.stringify(created), t, t]);
+      }
+      await cq(c, 'INSERT INTO settings (k, v, created_at, updated_at, seq) VALUES (?,?,?,?,0)', ['_seed_roles_v1', t, t, t]);
+    });
+    if (created.length) console.log(`[seed] created ${created.map((u) => u.name).join(' and ')} (temporary logins: super admin > Users)`);
   }
 }

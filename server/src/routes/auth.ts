@@ -1,6 +1,6 @@
 import { Router } from 'express';
-import { q, now, withTx, cq } from '../db';
-import { audit, checkHash, pinLookup, requireAuth, signToken, validPin } from '../auth';
+import { q, now, withTx, cq, nextSeq } from '../db';
+import { audit, checkHash, hashPassword, hashPin, pinLookup, requireAuth, signToken, validPin } from '../auth';
 import { HttpError, isUuid, str } from '../util';
 
 export const authRouter = Router();
@@ -19,13 +19,15 @@ function fail(ip: string) {
 }
 
 export function publicUser(u: any) {
-  return { id: u.id, name: u.name, username: u.username, role: u.role, is_super: !!u.is_super };
+  return { id: u.id, name: u.name, username: u.username, role: u.role, is_super: !!u.is_super, must_change: !!u.must_change,
+    has_pin: !!u.pin_hash, has_password: !!u.password_hash };
 }
 
 authRouter.post('/auth/login', async (req, res) => {
   const ip = req.ip || 'x';
   guard(ip);
   const { pin, username, password } = req.body || {};
+  const remember = req.body?.remember !== false; // "keep me logged in" (default on for shop terminals)
   let user: any;
   if (pin !== undefined) {
     if (!validPin(String(pin))) throw new HttpError(400, 'PIN must be 4-8 digits');
@@ -45,8 +47,8 @@ authRouter.post('/auth/login', async (req, res) => {
   await q('UPDATE users SET last_login_at = ? WHERE id = ?', [now(), user.id]);
   const deviceId = typeof req.headers['x-device-id'] === 'string' ? req.headers['x-device-id'] : null;
   await audit({ id: user.id, name: user.name, role: user.role, is_super: !!user.is_super }, 'login', 'user', user.id,
-    { method: pin !== undefined ? 'pin' : 'password' }, deviceId);
-  res.json({ token: signToken(user), user: publicUser(user) });
+    { method: pin !== undefined ? 'pin' : 'password', remember, temporary: !!user.must_change }, deviceId);
+  res.json({ token: signToken(user, remember), user: publicUser(user) });
 });
 
 authRouter.get('/auth/me', requireAuth, async (req, res) => {
@@ -54,10 +56,57 @@ authRouter.get('/auth/me', requireAuth, async (req, res) => {
 });
 
 /**
+ * Replace a temporary (or own) PIN and/or password. Users who log in with a temporary login must call this first:
+ * every account with a PIN sets a new PIN, every account with a username sets a new password.
+ */
+authRouter.post('/auth/change-credentials', requireAuth, async (req, res) => {
+  const u = (await q('SELECT * FROM users WHERE id = ? AND deleted_at IS NULL', [req.user!.id]))[0];
+  if (!u) throw new HttpError(404, 'User not found');
+  const pin = req.body?.pin != null && req.body.pin !== '' ? String(req.body.pin) : null;
+  const password = req.body?.password != null && req.body.password !== '' ? String(req.body.password) : null;
+  if (u.must_change) {
+    if (u.pin_hash && !pin) throw new HttpError(400, 'Choose a new PIN');
+    if (u.password_hash && !password) throw new HttpError(400, 'Choose a new password');
+  }
+  if (!pin && !password) throw new HttpError(400, 'Nothing to change');
+  const set: Record<string, any> = { must_change: 0, token_version: u.token_version + 1 };
+  if (pin) {
+    if (!validPin(pin)) throw new HttpError(400, 'PIN must be 4-8 digits');
+    if (await checkHash(pin, u.pin_hash)) throw new HttpError(400, 'Choose a PIN different from the temporary one');
+    const lookup = pinLookup(pin);
+    if ((await q('SELECT id FROM users WHERE pin_lookup = ? AND deleted_at IS NULL AND id <> ?', [lookup, u.id]))[0])
+      throw new HttpError(400, 'That PIN is taken. Choose another one.');
+    set.pin_hash = await hashPin(pin);
+    set.pin_lookup = lookup;
+  }
+  if (password) {
+    if (password.length < 8) throw new HttpError(400, 'Password must be at least 8 characters');
+    if (await checkHash(password, u.password_hash)) throw new HttpError(400, 'Choose a password different from the temporary one');
+    set.password_hash = await hashPassword(password);
+  }
+  const keys = Object.keys(set);
+  await withTx(async (c) => {
+    const seq = await nextSeq(c);
+    await cq(c, `UPDATE users SET ${keys.map((k) => `${k} = ?`).join(', ')}, updated_at = ?, seq = ? WHERE id = ?`,
+      [...keys.map((k) => set[k]), now(), seq, u.id]);
+  });
+  const fresh: any = (await q('SELECT * FROM users WHERE id = ?', [u.id]))[0];
+  await audit(req.user, 'user.credentials_changed', 'user', u.id, { pin: !!pin, password: !!password, was_temporary: !!u.must_change }, req.deviceId);
+  res.json({ token: signToken(fresh, req.body?.remember !== false), user: publicUser(fresh) });
+});
+
+authRouter.post('/auth/logout', requireAuth, async (req, res) => {
+  await audit(req.user, 'logout', 'user', req.user!.id, null, req.deviceId);
+  res.json({ ok: true });
+});
+
+/**
  * Registers a terminal and gives it a unique invoice prefix (T1, T2, ...).
  * Called once per browser install; offline terminals keep their prefix so invoice numbers never clash.
  */
 authRouter.post('/devices/register', requireAuth, async (req, res) => {
+  // The owner's phone only reads reports; it never becomes a sales terminal.
+  if (req.user!.role === 'owner') throw new HttpError(403, 'The owner account cannot register a terminal');
   const id = req.body?.device_id;
   if (!isUuid(id)) throw new HttpError(400, 'device_id must be a UUID');
   const name = str(req.body?.name, 100) || null;

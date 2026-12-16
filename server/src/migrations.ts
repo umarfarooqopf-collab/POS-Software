@@ -268,6 +268,14 @@ migrations.push({
   ],
 });
 
+migrations.push({
+  name: '004_must_change',
+  statements: [
+    // 1 = the user logged in with a temporary PIN/password and must set their own first.
+    `ALTER TABLE users ADD COLUMN must_change TINYINT(1) NOT NULL DEFAULT 0`,
+  ],
+});
+
 export interface MigrationStatus {
   ok: boolean;
   applied: string[];

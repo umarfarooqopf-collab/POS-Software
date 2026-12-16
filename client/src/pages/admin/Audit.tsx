@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
+import { useSession } from '../../lib/session';
 import { fmtDateTime } from '../../lib/util';
 import { Btn, inputCls, toast } from '../../components/ui';
 
 export function AuditPage() {
+  const isSuper = useSession()?.role === 'super_admin';
   const [tab, setTab] = useState<'audit' | 'errors'>('audit');
   const [rows, setRows] = useState<any[]>([]);
   const [errors, setErrors] = useState<any[]>([]);
@@ -25,7 +27,7 @@ export function AuditPage() {
     <div className="mx-auto max-w-6xl p-3">
       <div className="mb-3 flex flex-wrap gap-2">
         <Btn kind={tab === 'audit' ? 'dark' : 'secondary'} onClick={() => setTab('audit')}>Audit log</Btn>
-        <Btn kind={tab === 'errors' ? 'dark' : 'secondary'} onClick={() => setTab('errors')}>App errors</Btn>
+        {isSuper && <Btn kind={tab === 'errors' ? 'dark' : 'secondary'} onClick={() => setTab('errors')}>App errors</Btn>}
         {tab === 'audit' && (
           <select className={inputCls + ' w-auto'} value={action} onChange={(e) => setAction(e.target.value)}>
             <option value="">All actions</option>

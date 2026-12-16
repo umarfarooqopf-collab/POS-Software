@@ -27,6 +27,7 @@ export async function saveDataUrl(c: Conn, dataUrl: string, purpose: string): Pr
 }
 
 filesRouter.post('/files', requireAuth, async (req, res) => {
+  if (req.user!.role === 'owner') throw new HttpError(403, 'The owner account is read-only');
   const { mime, buf } = parseDataUrl(String(req.body?.data || ''));
   const id = uuid();
   await q('INSERT INTO files (id, mime, size, purpose, data, created_at) VALUES (?,?,?,?,?,?)',

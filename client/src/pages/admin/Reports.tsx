@@ -59,7 +59,7 @@ export function ReportsPage() {
     printHtml(`<h1>${settings.shop_name || ''}</h1><div class="c big">SALES REPORT (Z)</div><div class="c">${from} to ${to}</div><hr>
       ${r('Paid orders', String(d.totals.orders))}${r('Gross', money(d.totals.gross))}${r('Discounts', '- ' + money(d.totals.discount))}${r('Tax', money(d.totals.tax))}
       <div class="row big"><span>NET</span><span>${money(d.totals.net)}</span></div><hr><div class="b">By payment method</div>
-      ${d.by_method.map((m: any) => r(`${METHOD_LABEL[m.method]}${m.bank_name ? ' ' + m.bank_name : ''} (${m.count})`, money(m.total))).join('')}<hr>
+      ${d.by_method.map((m: any) => r(`${METHOD_LABEL[m.method]} (${m.count})`, money(m.total))).join('')}<hr>
       <div class="b">By order type</div>${d.by_type.map((t: any) => r(`${TYPE_LABEL[t.type]} (${t.orders})`, money(t.total))).join('')}<hr>
       ${r('Voided orders', `${d.voids.count} / ${money(d.voids.amount)}`)}${r('Still open', `${d.open.count} / ${money(d.open.amount)}`)}<hr>
       <div class="b">Items</div>${d.by_item.map((i: any) => r(`${i.qty} x ${i.name}`, money(i.amount))).join('')}
@@ -93,7 +93,7 @@ export function ReportsPage() {
           </div>
           <div className="mb-3 flex gap-2"><Btn kind="dark" onClick={printZ}>Print Z report (80mm)</Btn></div>
           <div className="grid gap-4 md:grid-cols-2">
-            <Table title="By payment method" rows={data.by_method.map((m: any) => ({ method: METHOD_LABEL[m.method] + (m.bank_name ? ` · ${m.bank_name}` : ''), count: m.count, total: m.total }))}
+            <Table title="By payment method" rows={data.by_method.map((m: any) => ({ method: METHOD_LABEL[m.method], count: m.count, total: m.total }))}
               cols={[['method', 'Method'], ['count', 'Count'], ['total', 'Total', true]]} onCsv={(r) => csv('payments-by-method', r)} />
             <Table title="By order type" rows={data.by_type.map((t: any) => ({ type: TYPE_LABEL[t.type], orders: t.orders, total: t.total }))}
               cols={[['type', 'Type'], ['orders', 'Orders'], ['total', 'Total', true]]} onCsv={(r) => csv('by-type', r)} />
@@ -140,7 +140,7 @@ export function ReportsPage() {
         shifts.length === 0 ? <Empty>No shifts in this period.</Empty> : (
           <div className="overflow-x-auto rounded-xl bg-white shadow-sm">
             <table className="w-full text-sm">
-              <thead><tr className="border-b text-left text-slate-500"><th className="p-2">Cashier</th><th>Terminal</th><th>Opened</th><th>Closed</th><th>Cash</th><th>Easypaisa</th><th>JazzCash</th><th>Bank</th><th>Expected</th><th>Counted</th><th>Diff</th></tr></thead>
+              <thead><tr className="border-b text-left text-slate-500"><th className="p-2">Cashier</th><th>Terminal</th><th>Opened</th><th>Closed</th><th>Cash</th><th>Easypaisa</th><th>Expected</th><th>Counted</th><th>Diff</th></tr></thead>
               <tbody>
                 {shifts.map((s) => {
                   const t = s.totals || {};
@@ -149,7 +149,7 @@ export function ReportsPage() {
                     <tr key={s.id} className="border-b">
                       <td className="p-2 font-semibold">{s.user_name}</td><td>{s.device_prefix}</td>
                       <td>{fmtDateTime(s.opened_at)}</td><td>{s.closed_at ? fmtDateTime(s.closed_at) : <Badge color="orange">open</Badge>}</td>
-                      {['cash', 'easypaisa', 'jazzcash', 'bank'].map((m) => <td key={m}>{t[m] ? money(t[m].total) : '—'}</td>)}
+                      {['cash', 'easypaisa'].map((m) => <td key={m}>{t[m] ? money(t[m].total) : '—'}</td>)}
                       <td>{s.expected_cash != null ? money(s.expected_cash) : '—'}</td><td>{s.counted_cash != null ? money(s.counted_cash) : '—'}</td>
                       <td className={diff ? 'font-bold text-red-600' : ''}>{diff != null ? money(diff) : '—'}</td>
                     </tr>

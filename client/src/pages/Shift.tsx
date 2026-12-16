@@ -55,7 +55,7 @@ export function ShiftPage() {
   }
   if (!shift || !sum) return null;
 
-  const methods = ['cash', 'easypaisa', 'jazzcash', 'bank'];
+  const methods = ['cash', 'easypaisa'];
   return (
     <div className="mx-auto grid max-w-4xl gap-4 p-4 md:grid-cols-2">
       <div className="rounded-xl bg-white p-5 shadow">
@@ -68,9 +68,6 @@ export function ShiftPage() {
                 <td className="py-2">{METHOD_LABEL[m]} <span className="text-sm text-slate-500">({sum.byMethod[m]?.count || 0})</span></td>
                 <td className="py-2 text-right font-bold">{money(sum.byMethod[m]?.total || 0)}</td>
               </tr>
-            ))}
-            {Object.entries(sum.bankBreakdown).map(([b, v]) => (
-              <tr key={b} className="text-sm text-slate-500"><td className="pl-4">{b}</td><td className="text-right">{money(v)}</td></tr>
             ))}
             <tr><td className="py-2 font-bold">Total taken</td><td className="py-2 text-right text-lg font-black">{money(sum.totalTaken)}</td></tr>
           </tbody>

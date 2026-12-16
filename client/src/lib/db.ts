@@ -1,10 +1,12 @@
 import Dexie, { type Table } from 'dexie';
 
-export type Role = 'super_admin' | 'admin' | 'cashier' | 'order_taker' | 'kitchen';
+export type Role = 'super_admin' | 'owner' | 'reception' | 'admin' | 'cashier' | 'order_taker' | 'kitchen';
 export type OrderType = 'dine_in' | 'takeaway' | 'delivery';
 export type OrderStatus = 'open' | 'paid' | 'void';
 export type TicketStatus = 'new' | 'preparing' | 'ready' | 'served';
+/** Cash and Easypaisa only. ('jazzcash' / 'bank' exist only in very old data and show as Easypaisa.) */
 export type PayMethod = 'cash' | 'easypaisa' | 'jazzcash' | 'bank';
+export const PAY_METHODS = ['cash', 'easypaisa'] as const;
 
 interface Synced {
   created_at: string;
@@ -21,6 +23,7 @@ export interface User extends Synced {
   pin_hash: string | null;
   active: number;
   is_super: number;
+  must_change?: number;
 }
 export interface Setting { k: string; v: string; updated_at?: string; deleted_at?: string | null; seq?: number }
 export interface Category extends Synced { id: string; name: string; sort_order: number; image_id: string | null; image_url?: string | null; active: number }

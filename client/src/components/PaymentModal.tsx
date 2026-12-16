@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db, type Order, type PayMethod, type Shift } from '../lib/db';
+import { db, PAY_METHODS, type Order, type PayMethod, type Shift } from '../lib/db';
 import { addPayments, currentShift, openShift, type PaymentDraft } from '../lib/orders';
 import { useSession } from '../lib/session';
 import { useSettings } from '../lib/hooks';
@@ -9,7 +9,7 @@ import { printReceipt } from '../lib/print';
 import { METHOD_LABEL, cls, money, round2 } from '../lib/util';
 import { Btn, Field, Modal, inputCls, toast } from './ui';
 
-const METHODS: PayMethod[] = ['cash', 'easypaisa', 'jazzcash', 'bank'];
+const METHODS: PayMethod[] = [...PAY_METHODS];
 
 export function PaymentModal({ orderId, onClose, onPaid }: { orderId: string; onClose: () => void; onPaid?: (o: Order) => void }) {
   const user = useSession()!;
@@ -22,7 +22,6 @@ export function PaymentModal({ orderId, onClose, onPaid }: { orderId: string; on
   const [method, setMethod] = useState<PayMethod>('cash');
   const [amount, setAmount] = useState('');
   const [received, setReceived] = useState('');
-  const [bank, setBank] = useState('');
   const [reference, setReference] = useState('');
   const [shot, setShot] = useState<string | null>(null);
   // Set once the order is fully paid: the popup then shows "Payment successful" (nothing prints by itself).
@@ -31,7 +30,6 @@ export function PaymentModal({ orderId, onClose, onPaid }: { orderId: string; on
 
   useEffect(() => { currentShift(user.id).then((s) => setShift(s ?? null)); }, [user.id]);
 
-  const banks = (settings.banks || '').split(',').map((b) => b.trim()).filter(Boolean);
   const total = order?.total ?? 0;
   const already = round2(prevPaid.reduce((s, p) => s + p.amount, 0));
   const added = round2(lines.reduce((s, l) => s + l.amount, 0));
@@ -92,13 +90,12 @@ export function PaymentModal({ orderId, onClose, onPaid }: { orderId: string; on
     if (amt <= 0) return toast('Enter an amount', 'error');
     if (amt > remaining + 0.001) return toast(`Amount is more than the ${money(remaining)} still owed`, 'error');
     if (method === 'cash' && received && rec < amt) return toast('Received is less than the amount', 'error');
-    if (method !== 'cash' && !reference.trim()) return toast('Enter the transaction ID / reference', 'error');
-    if (method === 'bank' && !bank) return toast('Choose the bank', 'error');
+    if (method !== 'cash' && !reference.trim()) return toast('Enter the Easypaisa transaction ID', 'error');
     setLines((ls) => [...ls, {
       key: Date.now(), method, amount: amt,
       received: method === 'cash' ? (received ? rec : amt) : null,
       change_amount: method === 'cash' ? change : null,
-      bank_name: method === 'bank' ? bank : null,
+      bank_name: null,
       reference: method !== 'cash' ? reference.trim() : null,
       screenshot: method !== 'cash' ? shot : null,
     }]);
@@ -172,15 +169,15 @@ export function PaymentModal({ orderId, onClose, onPaid }: { orderId: string; on
 
         {remaining > 0 && (
           <div>
-            <div className="mb-3 grid grid-cols-4 gap-2">
+            <div className="mb-3 grid grid-cols-2 gap-2">
               {METHODS.map((m) => (
                 <button key={m} onClick={() => setMethod(m)}
-                  className={cls('rounded-lg border-2 px-1 py-3 text-sm font-bold', method === m ? 'border-orange-600 bg-orange-50 text-orange-700' : 'border-slate-200')}>
+                  className={cls('rounded-lg border-2 px-1 py-3 text-base font-bold', method === m ? 'border-orange-600 bg-orange-50 text-orange-700' : 'border-slate-200')}>
                   {METHOD_LABEL[m]}
                 </button>
               ))}
             </div>
-            <Field label={method === 'cash' ? 'Amount to pay in cash' : 'Amount paid online'} hint={lines.length || already ? undefined : 'Lower it to split between cash and online.'}>
+            <Field label={method === 'cash' ? 'Amount to pay in cash' : 'Amount paid by Easypaisa'} hint={lines.length || already ? undefined : 'Lower it to split between cash and online.'}>
               <input className={inputCls} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
             </Field>
             {method === 'cash' ? (
@@ -198,15 +195,7 @@ export function PaymentModal({ orderId, onClose, onPaid }: { orderId: string; on
               </>
             ) : (
               <>
-                {method === 'bank' && (
-                  <Field label="Bank">
-                    <select className={inputCls} value={bank} onChange={(e) => setBank(e.target.value)}>
-                      <option value="">Choose bank…</option>
-                      {banks.map((b) => <option key={b}>{b}</option>)}
-                    </select>
-                  </Field>
-                )}
-                <Field label="Transaction ID / reference">
+                <Field label="Easypaisa transaction ID">
                   <input className={inputCls} value={reference} onChange={(e) => setReference(e.target.value)} />
                 </Field>
                 <Field label="Screenshot (optional)">
@@ -220,11 +209,10 @@ export function PaymentModal({ orderId, onClose, onPaid }: { orderId: string; on
               <Btn kind="secondary" className="flex-1" onClick={addLine}>Add payment</Btn>
               {lines.length === 0 && amt === remaining && (
                 <Btn kind="success" className="flex-1" disabled={busy} onClick={() => {
-                  if (method !== 'cash' && !reference.trim()) return toast('Enter the transaction ID / reference', 'error');
-                  if (method === 'bank' && !bank) return toast('Choose the bank', 'error');
+                  if (method !== 'cash' && !reference.trim()) return toast('Enter the Easypaisa transaction ID', 'error');
                   if (method === 'cash' && received && rec < amt) return toast('Received is less than the amount', 'error');
                   finish([{ method, amount: amt, received: method === 'cash' ? (received ? rec : amt) : null, change_amount: method === 'cash' ? change : null,
-                    bank_name: method === 'bank' ? bank : null, reference: method !== 'cash' ? reference.trim() : null, screenshot: method !== 'cash' ? shot : null }]);
+                    bank_name: null, reference: method !== 'cash' ? reference.trim() : null, screenshot: method !== 'cash' ? shot : null }]);
                 }}>Pay {money(amt)} &amp; finish</Btn>
               )}
             </div>

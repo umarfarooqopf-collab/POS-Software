@@ -13,6 +13,7 @@ export function LoginPage() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [online, setOnline] = useState(navigator.onLine);
+  const [remember, setRemember] = useState(true);
 
   useEffect(() => {
     const on = () => setOnline(true), off = () => setOnline(false);
@@ -25,7 +26,7 @@ export function LoginPage() {
     setBusy(true);
     setError('');
     try {
-      const u = await login(body);
+      const u = await login({ ...body, remember });
       nav(homeFor(u.role), { replace: true });
     } catch (e: any) {
       setError(e?.message || 'Login failed');
@@ -55,9 +56,9 @@ export function LoginPage() {
 
   return (
     <div className="flex min-h-dvh items-center justify-center bg-gradient-to-br from-slate-900 to-slate-700 p-4">
-      <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl">
+      <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl sm:p-6">
         <div className="mb-4 text-center">
-          <div className="mx-auto mb-2 inline-block rounded-lg bg-orange-600 px-3 py-1 text-xl font-black text-white">POS</div>
+          <img src="/brand-logo.png" alt="" className="mx-auto mb-2 h-20 w-20 rounded-full object-contain" />
           <h1 className="text-xl font-bold">Sign in</h1>
           {!online && <p className="mt-1 text-sm font-semibold text-amber-700">Offline: PIN login uses this device's saved staff list.</p>}
         </div>
@@ -79,7 +80,7 @@ export function LoginPage() {
             <div className="grid grid-cols-3 gap-2">
               {['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', '<'].map((d) => (
                 <button key={d} onClick={() => press(d)}
-                  className="h-16 rounded-xl bg-slate-100 text-2xl font-bold hover:bg-slate-200 active:bg-orange-100">
+                  className="h-14 rounded-xl bg-slate-100 text-2xl font-bold hover:bg-slate-200 active:bg-orange-100">
                   {d === '<' ? '⌫' : d}
                 </button>
               ))}
@@ -95,6 +96,11 @@ export function LoginPage() {
             <Btn kind="primary" type="submit" className="w-full py-3 text-lg" disabled={busy || !username || !password}>{busy ? 'Checking…' : 'Login'}</Btn>
           </form>
         )}
+
+        <label className="mt-3 flex min-h-11 cursor-pointer items-center gap-3 text-sm font-semibold text-slate-700">
+          <input type="checkbox" className="h-5 w-5 accent-orange-600" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+          Keep me logged in (30 days)
+        </label>
 
         {error && <p className="mt-3 rounded-lg bg-red-50 p-2 text-center text-sm font-semibold text-red-700">{error}</p>}
         <div className="mt-4 text-center text-xs text-slate-400">

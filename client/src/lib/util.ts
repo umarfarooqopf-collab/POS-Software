@@ -30,13 +30,16 @@ export function minutesAgo(iso?: string | null) {
 
 export const ROLE_LABEL: Record<string, string> = {
   super_admin: 'Super Admin',
+  owner: 'Owner',
+  reception: 'Reception',
   admin: 'Admin / Manager',
   cashier: 'Cashier',
   order_taker: 'Order Taker',
   kitchen: 'Kitchen',
 };
 export const TYPE_LABEL: Record<string, string> = { dine_in: 'Dine-in', takeaway: 'Takeaway', delivery: 'Delivery' };
-export const METHOD_LABEL: Record<string, string> = { cash: 'Cash', easypaisa: 'Easypaisa', jazzcash: 'JazzCash', bank: 'Bank Transfer' };
+/** Retired methods (old data) are shown as Easypaisa; the server also migrates them. */
+export const METHOD_LABEL: Record<string, string> = { cash: 'Cash', easypaisa: 'Easypaisa', jazzcash: 'Easypaisa', bank: 'Easypaisa' };
 
 export function cls(...c: (string | number | false | null | undefined)[]) {
   return c.filter(Boolean).join(' ');

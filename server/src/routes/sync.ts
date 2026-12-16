@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type NextFunction, type Request, type Response } from 'express';
 import { q, cq, withTx, nextSeq, dt, now, type Conn } from '../db';
 import { can, requireAuth, audit, type AuthUser } from '../auth';
 import { HttpError, isUuid, money, num, str, uuid } from '../util';
@@ -7,11 +7,15 @@ import { saveDataUrl } from './files';
 export const syncRouter = Router();
 syncRouter.use(requireAuth);
 
+/** The owner only views reports online; he never syncs, takes orders or changes anything. */
+const notOwner = (req: Request, _res: Response, next: NextFunction) =>
+  next(req.user!.role === 'owner' ? new HttpError(403, 'The owner account is read-only') : undefined);
+
 /* ------------------------------------------------------------------ pull */
 
 // Tables and columns sent to devices. Secrets (password_hash, pin_lookup) never leave the server.
 const PULL: { key: string; table: string; cols: string; recentOnly?: boolean; where?: string }[] = [
-  { key: 'users', table: 'users', cols: 'id, name, username, role, pin_hash, active, is_super, created_at, updated_at, deleted_at, seq' },
+  { key: 'users', table: 'users', cols: 'id, name, username, role, pin_hash, active, is_super, must_change, created_at, updated_at, deleted_at, seq' },
   { key: 'settings', table: 'settings', cols: 'k, v, updated_at, deleted_at, seq', where: "k NOT LIKE '\\_%'" },
   { key: 'categories', table: 'categories', cols: '*' },
   { key: 'products', table: 'products', cols: '*' },
@@ -27,7 +31,7 @@ const RECENT_DAYS = 2;
 
 const lastSeen = new Map<string, number>();
 
-syncRouter.get('/sync/pull', async (req, res) => {
+syncRouter.get('/sync/pull', notOwner, async (req, res) => {
   const since = Math.max(0, Math.floor(num(req.query.since, 0)));
   const head = Number((await q('SELECT v FROM seq_counter WHERE id = 1'))[0]?.v ?? 0);
 
@@ -74,7 +78,7 @@ interface Op {
 class Retry extends Error {}
 class Reject extends Error {}
 
-syncRouter.post('/sync/push', async (req, res) => {
+syncRouter.post('/sync/push', notOwner, async (req, res) => {
   const ops: Op[] = Array.isArray(req.body?.ops) ? req.body.ops.slice(0, 100) : [];
   const results: { id: string; status: 'ok' | 'rejected' | 'retry'; error?: string }[] = [];
   for (const op of ops) {
@@ -246,7 +250,7 @@ const RANK: Record<string, number> = { new: 0, preparing: 1, ready: 2, served: 3
 async function ticketStatus(c: Conn, p: any, user: AuthUser) {
   if (!can.kitchen(user.role)) throw new Reject('Your role cannot change kitchen status');
   if (!isUuid(p?.ticket_id) || !(p.status in RANK)) throw new Reject('bad ticket status');
-  if ((p.status === 'preparing' || p.status === 'ready') && user.role !== 'kitchen' && user.role !== 'admin' && user.role !== 'super_admin')
+  if ((p.status === 'preparing' || p.status === 'ready') && !can.cook(user.role))
     throw new Reject('Only the kitchen can mark Preparing or Ready');
   const t = (await cq(c, 'SELECT id, status FROM kitchen_tickets WHERE id = ? FOR UPDATE', [p.ticket_id]))[0];
   if (!t) throw new Retry('ticket not on server yet');
@@ -257,11 +261,18 @@ async function ticketStatus(c: Conn, p: any, user: AuthUser) {
     [p.status, at, now(), await nextSeq(c), p.ticket_id]);
 }
 
-const METHODS = ['cash', 'easypaisa', 'jazzcash', 'bank'];
+/** Only Cash and Easypaisa. Old terminals may still queue the retired methods: they count as Easypaisa. */
+const METHODS = ['cash', 'easypaisa'];
+const RETIRED_METHODS = ['jazzcash', 'bank'];
 
 async function addPayment(c: Conn, p: any, user: AuthUser, deviceId: string | null) {
   if (!can.takePayment(user.role)) throw new Reject('Your role cannot take payments');
   if (!isUuid(p?.id) || !isUuid(p.order_id)) throw new Reject('bad payment');
+  if (RETIRED_METHODS.includes(p.method)) {
+    p.reference = p.reference || p.bank_name || null;
+    p.method = 'easypaisa';
+    p.bank_name = null;
+  }
   if (!METHODS.includes(p.method)) throw new Reject('bad payment method');
   const amount = money(num(p.amount));
   if (amount <= 0) throw new Reject('payment amount must be above 0');

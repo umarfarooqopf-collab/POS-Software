@@ -227,7 +227,6 @@ export async function openShift(user: SessionUser, openingCash: number): Promise
 
 export interface ShiftSummary {
   byMethod: Record<string, { count: number; total: number }>;
-  bankBreakdown: Record<string, number>;
   cashIn: number;
   totalTaken: number;
   orders: number;
@@ -237,16 +236,15 @@ export interface ShiftSummary {
 export async function shiftSummary(shift: Shift): Promise<ShiftSummary> {
   const pays = await db.payments.where('shift_id').equals(shift.id).toArray();
   const byMethod: ShiftSummary['byMethod'] = {};
-  const bankBreakdown: Record<string, number> = {};
   for (const p of pays) {
-    const m = (byMethod[p.method] ||= { count: 0, total: 0 });
+    const key = p.method === 'cash' ? 'cash' : 'easypaisa'; // old JazzCash/bank payments count as Easypaisa
+    const m = (byMethod[key] ||= { count: 0, total: 0 });
     m.count++;
     m.total = round2(m.total + p.amount);
-    if (p.method === 'bank') bankBreakdown[p.bank_name || 'Bank'] = round2((bankBreakdown[p.bank_name || 'Bank'] || 0) + p.amount);
   }
   const cashIn = byMethod.cash?.total || 0;
   return {
-    byMethod, bankBreakdown, cashIn,
+    byMethod, cashIn,
     totalTaken: round2(pays.reduce((s, p) => s + p.amount, 0)),
     orders: new Set(pays.map((p) => p.order_id)).size,
     expectedCash: round2(shift.opening_cash + cashIn),

@@ -1,11 +1,12 @@
 import { useEffect, type ReactNode } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
-import { useSession, homeFor, isManager, canPay } from './lib/session';
+import { useSession, homeFor, isManager, canPay, canManageStaff } from './lib/session';
 import { startSync } from './lib/sync';
 import type { Role } from './lib/db';
 import { Layout } from './components/Layout';
 import { Toasts } from './components/ui';
 import { LoginPage } from './pages/Login';
+import { ChangeCredentialsPage } from './pages/ChangeCredentials';
 import { PosPage } from './pages/Pos';
 import { KitchenPage } from './pages/Kitchen';
 import { OrdersPage } from './pages/Orders';
@@ -19,6 +20,7 @@ import { UsersAdmin } from './pages/admin/Users';
 import { SettingsAdmin } from './pages/admin/Settings';
 import { AuditPage } from './pages/admin/Audit';
 import { DevicesAdmin } from './pages/admin/Devices';
+import { OwnerApp } from './pages/owner/OwnerApp';
 
 function Guard({ allow, children }: { allow: (r: Role) => boolean; children: ReactNode }) {
   const user = useSession();
@@ -29,13 +31,30 @@ function Guard({ allow, children }: { allow: (r: Role) => boolean; children: Rea
 
 const any = () => true;
 const notKitchen = (r: Role) => r !== 'kitchen';
-const superOnly = (r: Role) => r === 'super_admin';
 
 export function App() {
   const user = useSession();
+  const isOwner = user?.role === 'owner';
   useEffect(() => {
-    if (user) startSync();
-  }, [user]);
+    // The owner's phone is read-only and online-only: no local copy of the shop's data.
+    if (user && !isOwner && !user.must_change) startSync();
+  }, [user, isOwner]);
+
+  // A temporary PIN/password must be replaced before anything else.
+  if (user?.must_change) return <><ChangeCredentialsPage /><Toasts /></>;
+
+  if (isOwner) {
+    return (
+      <>
+        <Routes>
+          <Route path="/owner/*" element={<OwnerApp />} />
+          <Route path="/debug" element={<DebugPage />} />
+          <Route path="*" element={<Navigate to="/owner" replace />} />
+        </Routes>
+        <Toasts />
+      </>
+    );
+  }
 
   return (
     <>
@@ -52,9 +71,9 @@ export function App() {
           <Route path="/admin/stock" element={<Guard allow={isManager}><StockAdmin /></Guard>} />
           <Route path="/admin/reports" element={<Guard allow={isManager}><ReportsPage /></Guard>} />
           <Route path="/admin/devices" element={<Guard allow={isManager}><DevicesAdmin /></Guard>} />
-          <Route path="/admin/users" element={<Guard allow={superOnly}><UsersAdmin /></Guard>} />
-          <Route path="/admin/settings" element={<Guard allow={superOnly}><SettingsAdmin /></Guard>} />
-          <Route path="/admin/audit" element={<Guard allow={superOnly}><AuditPage /></Guard>} />
+          <Route path="/admin/users" element={<Guard allow={canManageStaff}><UsersAdmin /></Guard>} />
+          <Route path="/admin/settings" element={<Guard allow={canManageStaff}><SettingsAdmin /></Guard>} />
+          <Route path="/admin/audit" element={<Guard allow={canManageStaff}><AuditPage /></Guard>} />
         </Route>
         <Route path="*" element={<Navigate to={user ? homeFor(user.role) : '/login'} replace />} />
       </Routes>

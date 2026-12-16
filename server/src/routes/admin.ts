@@ -8,8 +8,10 @@ import { publicUser } from './auth';
 export const adminRouter = Router();
 adminRouter.use(requireAuth);
 
-const manager = requireRole('admin'); // super_admin always passes
+const manager = requireRole('admin', 'reception'); // super_admin always passes
 const superOnly = requireRole(); // only super_admin passes
+/** Staff management and shop settings: super admin and reception. */
+const staffAdmin = requireRole('reception');
 
 const bool = (v: unknown) => (v === true || v === 1 || v === '1' || v === 'true' ? 1 : 0);
 
@@ -201,25 +203,43 @@ adminRouter.get('/admin/stock/movements', manager, async (req, res) => {
   res.json({ rows });
 });
 
-/* ---------------------------------------------------------------- users (super admin only) */
+/* ---------------------------------------------------------------- users */
 
-const STAFF_ROLES: Role[] = ['admin', 'cashier', 'order_taker', 'kitchen'];
+/**
+ * Who may create/edit/delete which accounts. Only the super admin manages Owner, Reception and Admin accounts;
+ * reception manages the floor staff. Nobody but the super admin touches the super admin.
+ */
+const MANAGEABLE: Partial<Record<Role, Role[]>> = {
+  super_admin: ['owner', 'reception', 'admin', 'cashier', 'order_taker', 'kitchen'],
+  reception: ['cashier', 'order_taker', 'kitchen'],
+};
+const manageable = (actor: Role) => MANAGEABLE[actor] || [];
 
-adminRouter.get('/admin/users', superOnly, async (_req, res) => {
+adminRouter.get('/admin/users', staffAdmin, async (_req, res) => {
   const rows = await q(`SELECT id, name, username, role, active, is_super, last_login_at, created_at,
-    pin_hash IS NOT NULL AS has_pin, password_hash IS NOT NULL AS has_password FROM users WHERE deleted_at IS NULL ORDER BY is_super DESC, role, name`);
+    must_change, pin_hash IS NOT NULL AS has_pin, password_hash IS NOT NULL AS has_password FROM users WHERE deleted_at IS NULL ORDER BY is_super DESC, role, name`);
   res.json({ rows });
 });
 
-async function userPayload(b: any, existing: any | null) {
+/** Temporary logins of the seeded Owner and Reception accounts, shown once to the super admin. */
+adminRouter.get('/admin/users/temp-credentials', superOnly, async (req, res) => {
+  const row = (await q("SELECT v FROM settings WHERE k = '_temp_credentials'"))[0];
+  if (!row) return res.json({ rows: [] });
+  await q("DELETE FROM settings WHERE k = '_temp_credentials'");
+  await audit(req.user, 'user.temp_credentials_shown', 'user', null, null, req.deviceId);
+  res.json({ rows: JSON.parse(row.v || '[]') });
+});
+
+async function userPayload(b: any, existing: any | null, actor: Role) {
   const out: Record<string, any> = {};
   const name = str(b.name, 100);
   if (!name) throw new HttpError(400, 'Name is required');
   out.name = name;
   if (!existing?.is_super) {
-    if (!STAFF_ROLES.includes(b.role)) throw new HttpError(400, 'Pick a role');
+    if (!manageable(actor).includes(b.role)) throw new HttpError(403, 'You cannot give this role');
     out.role = b.role;
     out.active = bool(b.active ?? 1);
+    if (b.must_change !== undefined) out.must_change = bool(b.must_change);
   }
   const username = str(b.username, 60).toLowerCase();
   if (username && !/^[a-z0-9._-]{3,60}$/.test(username)) throw new HttpError(400, 'Username: 3+ letters/numbers, no spaces');
@@ -246,8 +266,18 @@ async function userPayload(b: any, existing: any | null) {
   return { out, secretsChanged };
 }
 
-adminRouter.post('/admin/users', superOnly, async (req, res) => {
-  const { out } = await userPayload(req.body || {}, null);
+/** The target account must be one the actor may manage (the super admin may edit his own name/PIN/password). */
+function assertCanManage(actor: AuthUserLike, target: any) {
+  if (target.is_super) {
+    if (actor.role !== 'super_admin') throw new HttpError(403, 'Only the super admin can change the super admin');
+    return;
+  }
+  if (!manageable(actor.role).includes(target.role)) throw new HttpError(403, `You cannot change ${target.role} accounts`);
+}
+type AuthUserLike = { role: Role };
+
+adminRouter.post('/admin/users', staffAdmin, async (req, res) => {
+  const { out } = await userPayload(req.body || {}, null, req.user!.role);
   if (!out.pin_hash && !out.password_hash) throw new HttpError(400, 'Give the user a PIN or a password');
   if (out.password_hash && !out.username) throw new HttpError(400, 'A password login needs a username');
   const id = await saveRow('users', null, { ...out, is_super: 0 });
@@ -255,39 +285,46 @@ adminRouter.post('/admin/users', superOnly, async (req, res) => {
   res.json({ id });
 });
 
-adminRouter.put('/admin/users/:id', superOnly, async (req, res) => {
+adminRouter.put('/admin/users/:id', staffAdmin, async (req, res) => {
   const id = idParam(req);
   const existing = (await q('SELECT * FROM users WHERE id = ? AND deleted_at IS NULL', [id]))[0];
   if (!existing) throw new HttpError(404, 'User not found');
-  const { out, secretsChanged } = await userPayload(req.body || {}, existing);
+  assertCanManage(req.user!, existing);
+  const { out, secretsChanged } = await userPayload(req.body || {}, existing, req.user!.role);
   // Changing a PIN/password, role or disabling logs the user out everywhere.
   const revoke = secretsChanged || (out.role && out.role !== existing.role) || (out.active === 0 && existing.active);
   if (revoke) out.token_version = existing.token_version + 1;
   await saveRow('users', id, out);
-  await audit(req.user, 'user.update', 'user', id, { name: out.name, role: out.role ?? existing.role, active: out.active, secretsChanged }, req.deviceId);
+  await audit(req.user, 'user.update', 'user', id, { name: out.name, role: out.role ?? existing.role, before_role: existing.role, active: out.active, secretsChanged }, req.deviceId);
   res.json({ id });
 });
 
-adminRouter.delete('/admin/users/:id', superOnly, async (req, res) => {
+adminRouter.delete('/admin/users/:id', staffAdmin, async (req, res) => {
   const id = idParam(req);
-  const u = (await q('SELECT is_super, name, token_version FROM users WHERE id = ?', [id]))[0];
+  const u = (await q('SELECT is_super, name, role, token_version FROM users WHERE id = ?', [id]))[0];
   if (!u) throw new HttpError(404, 'User not found');
   if (u.is_super) throw new HttpError(400, 'The super admin cannot be deleted');
+  assertCanManage(req.user!, u);
   // Free the PIN and username so they can be reused.
   await saveRow('users', id, { active: 0, pin_lookup: null, username: null, token_version: u.token_version + 1 });
   await softDelete('users', id);
-  await audit(req.user, 'user.delete', 'user', id, { name: u.name }, req.deviceId);
+  await audit(req.user, 'user.delete', 'user', id, { name: u.name, role: u.role }, req.deviceId);
   res.json({ ok: true });
 });
 
-/* ---------------------------------------------------------------- settings (super admin) */
+/* ---------------------------------------------------------------- settings (super admin and reception) */
 
-adminRouter.put('/admin/settings', superOnly, async (req, res) => {
+/** Only the super admin may change these (the Mediumminds receipt credit). */
+const SUPER_ONLY_SETTINGS = ['footer_powered_by', 'footer_whatsapp'];
+
+adminRouter.put('/admin/settings', staffAdmin, async (req, res) => {
   const values = req.body?.values || {};
   const changed: Record<string, string> = {};
+  const isSuper = req.user!.role === 'super_admin';
   await withTx(async (c) => {
     for (const k of Object.keys(DEFAULT_SETTINGS)) {
       if (!(k in values)) continue;
+      if (!isSuper && SUPER_ONLY_SETTINGS.includes(k)) continue;
       const v = str(values[k], 2000);
       const seq = await nextSeq(c);
       await cq(c, `INSERT INTO settings (k, v, created_at, updated_at, seq) VALUES (?,?,?,?,?)
@@ -311,9 +348,10 @@ adminRouter.put('/admin/devices/:id', manager, async (req, res) => {
   res.json({ ok: true });
 });
 
-/* ---------------------------------------------------------------- audit log & client errors (super admin) */
+/* ---------------------------------------------------------------- audit log (read-only) & client errors */
 
-adminRouter.get('/admin/audit', superOnly, async (req, res) => {
+// Read-only for everyone: there is no way to clear or edit the audit log.
+adminRouter.get('/admin/audit', staffAdmin, async (req, res) => {
   const limit = Math.min(500, Math.max(1, Math.floor(num(req.query.limit, 200))));
   const before = Math.floor(num(req.query.before, 0));
   const action = str(req.query.action, 60);

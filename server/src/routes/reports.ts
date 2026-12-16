@@ -4,7 +4,8 @@ import { requireAuth, requireRole } from '../auth';
 import { HttpError, money, str } from '../util';
 
 export const reportsRouter = Router();
-reportsRouter.use(requireAuth, requireRole('admin'));
+// Read-only reports: managers and the owner.
+reportsRouter.use(requireAuth, requireRole('admin', 'reception', 'owner'));
 
 /** from/to are ISO timestamps chosen on the device (so "today" follows the shop's local clock). */
 function range(req: Request) {
@@ -22,8 +23,9 @@ reportsRouter.get('/reports/summary', async (req, res) => {
     FROM orders WHERE status = 'paid' AND deleted_at IS NULL AND created_at >= ? AND created_at < ?`, r);
   const [voids] = await q(`SELECT COUNT(*) AS n, COALESCE(SUM(total),0) AS amount FROM orders WHERE status = 'void' AND created_at >= ? AND created_at < ?`, r);
   const [open] = await q(`SELECT COUNT(*) AS n, COALESCE(SUM(total - paid_amount),0) AS amount FROM orders WHERE status = 'open' AND created_at >= ? AND created_at < ?`, r);
-  const byMethod = await q(`SELECT method, COALESCE(bank_name,'') AS bank_name, COUNT(*) AS count, SUM(amount) AS total
-    FROM payments WHERE created_at >= ? AND created_at < ? GROUP BY method, COALESCE(bank_name,'') ORDER BY total DESC`, r);
+  // Cash and Easypaisa only (any leftover retired method counts as Easypaisa).
+  const byMethod = await q(`SELECT IF(method = 'cash', 'cash', 'easypaisa') AS method, COUNT(*) AS count, SUM(amount) AS total
+    FROM payments WHERE created_at >= ? AND created_at < ? GROUP BY IF(method = 'cash', 'cash', 'easypaisa') ORDER BY total DESC`, r);
   const byItem = await q(`SELECT i.name, i.kind, SUM(i.qty) AS qty, SUM(i.qty * i.unit_price) AS amount
     FROM order_items i JOIN orders o ON o.id = i.order_id
     WHERE o.status = 'paid' AND i.voided = 0 AND o.created_at >= ? AND o.created_at < ?
