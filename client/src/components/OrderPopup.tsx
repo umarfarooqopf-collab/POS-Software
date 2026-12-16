@@ -4,7 +4,7 @@ import { db, parseJson, type DealLine } from '../lib/db';
 import { voidOrder } from '../lib/orders';
 import { canPay, isManager, useSession, verifyManagerPin } from '../lib/session';
 import { useSettings } from '../lib/hooks';
-import { printBill, printReceipt } from '../lib/print';
+import { printBill, printKitchenSlip, printReceipt } from '../lib/print';
 import { TYPE_LABEL, cls, fmtDateTime, money, round2 } from '../lib/util';
 import { Badge, Btn, Field, Modal, inputCls, toast } from './ui';
 import { TYPE_ICON } from './icons';
@@ -59,6 +59,7 @@ export function OrderPopup({ orderId, onClose, onPay, onEdit, onVoided }: {
         {order.status !== 'void' && (
           <Btn onClick={() => (order.status === 'paid' ? printReceipt(order, items, pays, settings) : printBill(order, items, settings))}>Print bill</Btn>
         )}
+        {order.status !== 'void' && <Btn onClick={() => printKitchenSlip(order, items, settings)}>Print kitchen ticket</Btn>}
         {isOpen && <Btn kind="dark" onClick={() => onEdit(order.id)}>Edit order</Btn>}
         {isOpen && payer && <Btn kind="success" onClick={() => onPay(order.id)}>Pay {money(due)}</Btn>}
       </div>}>

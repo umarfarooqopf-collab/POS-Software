@@ -7,6 +7,7 @@ import { useSync } from '../lib/sync';
 import { beepNewOrder, soundBlocked } from '../lib/sound';
 import { printKitchenTicket } from '../lib/print';
 import { TYPE_LABEL, cls, fmtTime, minutesAgo } from '../lib/util';
+import { useSettings } from '../lib/hooks';
 import { Btn } from '../components/ui';
 
 const AUTOPRINT_KEY = 'pos_kitchen_autoprint';
@@ -15,6 +16,7 @@ const PRINTED_KEY = 'pos_kitchen_printed';
 export function KitchenPage() {
   const user = useSession()!;
   const sync = useSync();
+  const settings = useSettings();
   const isKitchen = user.role === 'kitchen' || user.role === 'admin' || user.role === 'super_admin';
   const [autoPrint, setAutoPrint] = useState(() => localStorage.getItem(AUTOPRINT_KEY) === '1');
   const [, tick] = useState(0);
@@ -48,7 +50,7 @@ export function KitchenPage() {
       const printed: string[] = JSON.parse(localStorage.getItem(PRINTED_KEY) || '[]');
       for (const t of fresh) {
         if (printed.includes(t.id)) continue;
-        printKitchenTicket(t);
+        printKitchenTicket(t, settings);
         printed.push(t.id);
       }
       localStorage.setItem(PRINTED_KEY, JSON.stringify(printed.slice(-300)));
@@ -99,6 +101,7 @@ function Column({ title, color, items, children }: { title: string; color: strin
 }
 
 function TicketCard({ t, isNew, action }: { t: Ticket; isNew?: boolean; action: React.ReactNode }) {
+  const settings = useSettings();
   const items = parseJson<TicketItem[]>(t.items, []);
   const mins = minutesAgo(t.created_at);
   return (
@@ -126,7 +129,7 @@ function TicketCard({ t, isNew, action }: { t: Ticket; isNew?: boolean; action: 
       {t.notes && <div className="mb-2 rounded bg-yellow-100 p-2 font-semibold">Note: {t.notes}</div>}
       <div className="flex gap-2">
         <div className="flex-1">{action}</div>
-        <Btn kind="ghost" onClick={() => printKitchenTicket(t)} title="Print ticket">🖨</Btn>
+        <Btn onClick={() => printKitchenTicket(t, settings)} title="Print kitchen ticket">Print</Btn>
       </div>
     </div>
   );

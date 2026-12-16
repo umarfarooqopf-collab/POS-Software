@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { db, parseJson, type DealLine, type OrderStatus } from '../lib/db';
 import { useSession, canPay } from '../lib/session';
 import { useSettings } from '../lib/hooks';
-import { printBill, printReceipt } from '../lib/print';
+import { printBill, printKitchenSlip, printReceipt } from '../lib/print';
 import { imageUrl } from '../lib/image';
 import { STATUS_LABEL, METHOD_LABEL, TYPE_LABEL, cls, fmtDateTime, money } from '../lib/util';
 import { Badge, Btn, Empty, Modal, inputCls } from '../components/ui';
@@ -64,6 +64,7 @@ function OrderDetail({ id, onClose }: { id: string; onClose: () => void }) {
       footer={<>
         {order.status === 'open' && <Btn onClick={() => nav(`/pos?order=${order.id}`)}>Open in POS</Btn>}
         {order.status === 'open' && <Btn onClick={() => printBill(order, items, settings)}>Print bill</Btn>}
+        {order.status !== 'void' && <Btn onClick={() => printKitchenSlip(order, items, settings)}>Print kitchen ticket</Btn>}
         {order.status === 'paid' && <Btn kind="dark" onClick={() => printReceipt(order, items, pays, settings)}>Reprint receipt</Btn>}
         {order.status === 'open' && canPay(user.role) && <Btn kind="success" onClick={() => setPaying(true)}>Take payment</Btn>}
       </>}>

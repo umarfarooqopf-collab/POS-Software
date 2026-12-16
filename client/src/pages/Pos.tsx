@@ -7,7 +7,7 @@ import { useSession, canPay } from '../lib/session';
 import { useOccupiedTables, useSettings } from '../lib/hooks';
 import { imgFallback, picture } from '../lib/image';
 import { haystack, matches, rank } from '../lib/search';
-import { printBill } from '../lib/print';
+import { printBill, printKitchenSlip } from '../lib/print';
 import { TYPE_LABEL, cls, money, nowIso, uuid } from '../lib/util';
 import { Badge, Btn, Empty, Field, Modal, SearchBox, inputCls, toast, useBusy, useDebounced } from '../components/ui';
 import { PaymentModal } from '../components/PaymentModal';
@@ -281,7 +281,9 @@ export function PosPage() {
           </Btn>
           {payer && <Btn kind="success" className="col-span-2 py-3 text-lg" disabled={busy || !live.length} onClick={pay}>Pay {money(t.total)}</Btn>}
           <Btn disabled={busy || !live.length} onClick={bill}>Print bill</Btn>
-          {payer && isExisting ? <Btn kind="danger" onClick={() => setModal('void')}>Cancel Order</Btn> : <span />}
+          {/* Prints what is on screen; does not save, send to the kitchen or change the order. */}
+          <Btn disabled={!live.length} onClick={() => printKitchenSlip({ ...cart, created_by_name: cart.created_by_name || user.name }, live, settings)}>Print kitchen ticket</Btn>
+          {payer && isExisting ? <Btn kind="danger" className="col-span-2" onClick={() => setModal('void')}>Cancel Order</Btn> : null}
         </div>
       </aside>
 

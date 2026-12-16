@@ -25,7 +25,7 @@ hr { border: 0; border-top: 1px dashed #000; margin: 4px 0; }
 table { width: 100%; border-collapse: collapse; } td { vertical-align: top; padding: 1px 0; }
 .row { display: flex; justify-content: space-between; gap: 6px; }
 .note { font-style: italic; }
-.kitem { font-size: 16px; font-weight: bold; margin-top: 4px; }
+.kitem { font-size: ${paper === '58' ? 16 : 19}px; font-weight: bold; margin-top: 6px; line-height: 1.2; }
 .kdeal { font-size: 12px; padding-left: 14px; }
 .knote { font-size: 14px; padding-left: 14px; font-weight: bold; }
 .credit { margin-top: 6px; text-align: center; font-size: 9px; line-height: 1.35; word-wrap: break-word; }
@@ -130,21 +130,52 @@ export async function printBill(o: Order, items: OrderItem[], s: Settings) {
     <div class="c">${esc(s.receipt_footer || 'Thank you!')}</div>${creditFooter(s)}<div class="c s">&nbsp;</div>`, `Bill ${o.order_no}`, paperOf(s));
 }
 
-export function kitchenTicketHtml(t: Ticket) {
-  const items = parseJson<TicketItem[]>(t.items, []);
-  return `<div class="c xl">${esc(TYPE_LABEL[t.type] || t.type).toUpperCase()}</div>
-  ${t.table_name ? `<div class="c xl">${esc(t.table_name)}</div>` : ''}
-  ${t.customer_name ? `<div class="c b">${esc(t.customer_name)}</div>` : ''}
-  <hr><div class="row b"><span>${esc(t.order_no)}${t.batch > 1 ? ` (ADD-ON #${t.batch})` : ''}</span><span>${esc(fmtDateTime(t.created_at))}</span></div>
-  ${t.created_by_name ? `<div class="s">By: ${esc(t.created_by_name)}</div>` : ''}<hr>
-  ${items.map((i) => `<div class="kitem">${i.qty} x ${esc(i.name)}</div>
-    ${(i.deal_items || []).map((d) => `<div class="kdeal">- ${d.qty} ${esc(d.name)}</div>`).join('')}
-    ${i.notes ? `<div class="knote">&gt;&gt; ${esc(i.notes)}</div>` : ''}`).join('')}
-  ${t.notes ? `<hr><div class="knote">NOTE: ${esc(t.notes)}</div>` : ''}<hr><div class="c s">&nbsp;</div>`;
+/** What a kitchen slip needs about the order (from a saved order, the POS cart or a kitchen ticket). */
+export interface SlipHead {
+  order_no: string | null;
+  type: string;
+  table_name: string | null;
+  customer_name?: string | null;
+  created_at: string | null;
+  created_by_name: string | null;
+  notes?: string | null;
+  batch?: number;
+}
+export interface SlipItem { qty: number; name: string; notes?: string | null; deal_items?: DealLine[] | string | null; voided?: number }
+
+/**
+ * Kitchen slip: items only (no prices, totals, discount or payments), black text, no logo, no credit footer.
+ * Printing never changes the order or sends anything to the kitchen.
+ */
+export function kitchenSlipHtml(h: SlipHead, items: SlipItem[]) {
+  const where = h.type === 'dine_in' ? (h.table_name || 'DINE-IN') : (TYPE_LABEL[h.type] || h.type).toUpperCase();
+  const lines = items.filter((i) => !i.voided);
+  return `<div class="c s">KITCHEN TICKET</div>
+  <div class="c xl">${esc(h.order_no || 'NEW ORDER')}${h.batch && h.batch > 1 ? ` <span class="big">ADD-ON #${h.batch}</span>` : ''}</div>
+  <div class="c xl">${esc(where)}</div>
+  <hr>
+  <div class="row"><span>Type</span><span class="b">${esc(TYPE_LABEL[h.type] || h.type)}</span></div>
+  <div class="row"><span>Time</span><span class="b">${esc(fmtDateTime(h.created_at || new Date().toISOString()))}</span></div>
+  <div class="row"><span>Taken by</span><span class="b">${esc(h.created_by_name || '-')}</span></div>
+  ${h.customer_name ? `<div class="row"><span>Customer</span><span class="b">${esc(h.customer_name)}</span></div>` : ''}
+  <hr>
+  ${lines.map((i) => {
+    const deal = typeof i.deal_items === 'string' ? parseJson<DealLine[]>(i.deal_items, []) : (i.deal_items || []);
+    return `<div class="kitem">${i.qty} x ${esc(i.name)}</div>
+    ${deal.map((d) => `<div class="kdeal">- ${d.qty} ${esc(d.name)}</div>`).join('')}
+    ${i.notes ? `<div class="knote">&gt;&gt; ${esc(i.notes)}</div>` : ''}`;
+  }).join('') || '<div class="c">No items</div>'}
+  ${h.notes ? `<hr><div class="knote">NOTE: ${esc(h.notes)}</div>` : ''}<hr><div class="c s">&nbsp;</div>`;
 }
 
-export function printKitchenTicket(t: Ticket) {
-  printHtml(kitchenTicketHtml(t), `KOT ${t.order_no}`);
+/** Prints a kitchen slip on the receipt paper width from Settings (80mm default, or 58mm). */
+export function printKitchenSlip(h: SlipHead, items: SlipItem[], s: Settings) {
+  printHtml(kitchenSlipHtml(h, items), `Kitchen ${h.order_no || ''}`.trim(), paperOf(s));
+}
+
+/** Kitchen dashboard: reprint one kitchen ticket (one batch of an order). */
+export function printKitchenTicket(t: Ticket, s: Settings) {
+  printKitchenSlip(t, parseJson<TicketItem[]>(t.items, []), s);
 }
 
 export function printShiftReport(sh: Shift, sum: ShiftSummary, s: Settings, devicePrefix: string) {
