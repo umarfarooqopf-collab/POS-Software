@@ -4,7 +4,7 @@ import { useSettings } from '../../lib/hooks';
 import { syncNow } from '../../lib/sync';
 import { Btn, Field, inputCls, toast, useBusy } from '../../components/ui';
 
-const FIELDS: { k: string; label: string; hint?: string; textarea?: boolean }[] = [
+const FIELDS: { k: string; label: string; hint?: string; textarea?: boolean; toggle?: boolean; options?: [string, string][] }[] = [
   { k: 'shop_name', label: 'Brand / shop name (header and receipts)' },
   { k: 'shop_address', label: 'Address', textarea: true },
   { k: 'shop_phone', label: 'Phone' },
@@ -12,6 +12,8 @@ const FIELDS: { k: string; label: string; hint?: string; textarea?: boolean }[] 
   { k: 'currency', label: 'Currency symbol', hint: 'e.g. Rs' },
   { k: 'tax_rate', label: 'Tax / GST %', hint: '0 for no tax' },
   { k: 'receipt_footer', label: 'Receipt footer', textarea: true },
+  { k: 'receipt_logo', label: 'Show logo on receipt', toggle: true, hint: 'Prints the shop badge as a dotted black-and-white picture at the top of bills and receipts (not kitchen tickets).' },
+  { k: 'receipt_paper', label: 'Receipt paper width', options: [['80', '80 mm (logo 576 dots wide)'], ['58', '58 mm (logo 384 dots wide)']] },
   { k: 'banks', label: 'Banks for "Bank Transfer" (comma separated)', textarea: true },
   { k: 'footer_powered_by', label: 'Receipt credit line (bottom of every receipt)', hint: 'Super admin only. Leave empty to use the default.' },
   { k: 'footer_whatsapp', label: 'Receipt credit WhatsApp number', hint: 'Printed next to a WhatsApp icon under the credit line.' },
@@ -31,11 +33,23 @@ export function SettingsAdmin() {
       <div className="rounded-xl bg-white p-5 shadow-sm">
         <h1 className="mb-4 text-xl font-black">Shop settings</h1>
         {FIELDS.map((f) => (
+          f.toggle ? (
+            <label key={f.k} className="mb-4 flex cursor-pointer items-start gap-3 rounded-lg bg-slate-50 p-3">
+              <input type="checkbox" className="mt-1 h-5 w-5" checked={(vals[f.k] ?? '1') !== '0'}
+                onChange={(e) => setVals({ ...vals, [f.k]: e.target.checked ? '1' : '0' })} />
+              <span><span className="font-semibold">{f.label}</span>{f.hint && <span className="block text-xs text-slate-500">{f.hint}</span>}</span>
+            </label>
+          ) : (
           <Field key={f.k} label={f.label} hint={f.hint}>
-            {f.textarea
+            {f.options
+              ? <select className={inputCls} value={vals[f.k] || f.options[0][0]} onChange={(e) => setVals({ ...vals, [f.k]: e.target.value })}>
+                  {f.options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                </select>
+              : f.textarea
               ? <textarea className={inputCls} rows={2} value={vals[f.k] ?? ''} onChange={(e) => setVals({ ...vals, [f.k]: e.target.value })} />
               : <input className={inputCls} value={vals[f.k] ?? ''} onChange={(e) => setVals({ ...vals, [f.k]: e.target.value })} />}
           </Field>
+          )
         ))}
         <Btn kind="primary" disabled={busy} onClick={() => run(async () => {
           await api('/admin/settings', { method: 'PUT', body: { values: vals } });

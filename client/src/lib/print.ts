@@ -1,15 +1,23 @@
 import { parseJson, type DealLine, type Order, type OrderItem, type Payment, type Shift, type Ticket, type TicketItem } from './db';
 import type { ShiftSummary } from './orders';
 import { fmtDateTime, METHOD_LABEL, money, TYPE_LABEL } from './util';
+import { receiptLogo, type Paper } from './receiptLogo';
 
 type Settings = Record<string, string>;
 
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 
-const CSS = `
-@page { size: 80mm auto; margin: 0; }
+/** Receipt paper width chosen in Settings (58mm or 80mm, default 80mm). */
+export const paperOf = (s: Settings): Paper => (s.receipt_paper === '58' ? '58' : '80');
+
+/** Printable width: 80mm paper -> 72mm (576 dots), 58mm paper -> 48mm (384 dots). */
+const PRINT_WIDTH = { '80': 72, '58': 48 } as const;
+
+const css = (paper: Paper) => `
+@page { size: ${paper}mm auto; margin: 0; }
 * { box-sizing: border-box; }
-body { width: 80mm; margin: 0; padding: 3mm 4mm; font-family: 'Courier New', monospace; font-size: 12px; color: #000; }
+body { width: ${paper}mm; margin: 0; padding: 3mm ${(Number(paper) - PRINT_WIDTH[paper]) / 2}mm; font-family: 'Courier New', monospace; font-size: 12px; color: #000; }
+.logo { display: block; width: ${PRINT_WIDTH[paper]}mm; height: auto; margin: 0 auto 2mm; image-rendering: pixelated; image-rendering: crisp-edges; }
 h1 { font-size: 16px; margin: 0 0 2px; text-align: center; }
 .c { text-align: center; } .r { text-align: right; } .b { font-weight: bold; } .s { font-size: 10px; }
 .big { font-size: 20px; font-weight: bold; } .xl { font-size: 26px; font-weight: bold; }
@@ -40,13 +48,13 @@ export function creditFooter(s: Settings) {
 /** Prints HTML through a hidden iframe so the POS screen stays as it is. */
 
 
-export function printHtml(body: string, title = 'Print') {
+export function printHtml(body: string, title = 'Print', paper: Paper = '80') {
   const iframe = document.createElement('iframe');
   iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
   document.body.appendChild(iframe);
   const doc = iframe.contentDocument!;
   doc.open();
-  doc.write(`<!doctype html><html><head><title>${esc(title)}</title><style>${CSS}</style></head><body>${body}</body></html>`);
+  doc.write(`<!doctype html><html><head><title>${esc(title)}</title><style>${css(paper)}</style></head><body>${body}</body></html>`);
   doc.close();
   const go = () => {
     try {
@@ -60,6 +68,13 @@ export function printHtml(body: string, title = 'Print') {
   const imgs = Array.from(doc.images);
   if (!imgs.length) setTimeout(go, 50);
   else Promise.all(imgs.map((i) => (i.complete ? null : new Promise((r) => { i.onload = i.onerror = r; })))).then(() => setTimeout(go, 50));
+}
+
+/** Dotted black-and-white shop logo for the top of bills and receipts (Settings: "Show logo on receipt"). */
+async function logoHtml(s: Settings) {
+  if (s.receipt_logo === '0') return '';
+  const url = await receiptLogo(paperOf(s)).catch(() => null);
+  return url ? `<img class="logo" src="${url}" alt="">` : '';
 }
 
 function header(s: Settings) {
@@ -91,21 +106,23 @@ function totalsBlock(o: Order) {
   <div class="row big"><span>TOTAL</span><span>${money(o.total)}</span></div>`;
 }
 
-export function printReceipt(o: Order, items: OrderItem[], payments: Payment[], s: Settings) {
+export async function printReceipt(o: Order, items: OrderItem[], payments: Payment[], s: Settings) {
+  const logo = await logoHtml(s);
   const pays = payments.map((p) => `<div class="row"><span>${esc(METHOD_LABEL[p.method])}${p.bank_name ? ' (' + esc(p.bank_name) + ')' : ''}</span><span>${money(p.amount)}</span></div>
     ${p.reference ? `<div class="s">Ref: ${esc(p.reference)}</div>` : ''}
     ${p.method === 'cash' && p.received ? `<div class="row s"><span>Received ${money(p.received)}</span><span>Change ${money(p.change_amount || 0)}</span></div>` : ''}`).join('');
   const due = Math.max(0, o.total - o.paid_amount);
-  printHtml(`${header(s)}<hr>${orderInfo(o)}<hr>${itemsTable(items)}<hr>${totalsBlock(o)}<hr>
+  printHtml(`${logo}${header(s)}<hr>${orderInfo(o)}<hr>${itemsTable(items)}<hr>${totalsBlock(o)}<hr>
     ${pays || ''}
     ${o.status === 'paid' ? '<div class="c b">PAID</div>' : due > 0 ? `<div class="row b"><span>BALANCE DUE</span><span>${money(due)}</span></div>` : ''}
     ${o.paid_by_name ? `<div class="s">Cashier: ${esc(o.paid_by_name)}</div>` : ''}
-    <hr><div class="c">${esc(s.receipt_footer || 'Thank you!')}</div>${creditFooter(s)}<div class="c s">&nbsp;</div>`, `Receipt ${o.order_no}`);
+    <hr><div class="c">${esc(s.receipt_footer || 'Thank you!')}</div>${creditFooter(s)}<div class="c s">&nbsp;</div>`, `Receipt ${o.order_no}`, paperOf(s));
 }
 
-export function printBill(o: Order, items: OrderItem[], s: Settings) {
-  printHtml(`${header(s)}<hr><div class="c b">BILL (NOT PAID)</div>${orderInfo(o)}<hr>${itemsTable(items)}<hr>${totalsBlock(o)}<hr>
-    <div class="c">${esc(s.receipt_footer || 'Thank you!')}</div>${creditFooter(s)}<div class="c s">&nbsp;</div>`, `Bill ${o.order_no}`);
+export async function printBill(o: Order, items: OrderItem[], s: Settings) {
+  const logo = await logoHtml(s);
+  printHtml(`${logo}${header(s)}<hr><div class="c b">BILL (NOT PAID)</div>${orderInfo(o)}<hr>${itemsTable(items)}<hr>${totalsBlock(o)}<hr>
+    <div class="c">${esc(s.receipt_footer || 'Thank you!')}</div>${creditFooter(s)}<div class="c s">&nbsp;</div>`, `Bill ${o.order_no}`, paperOf(s));
 }
 
 export function kitchenTicketHtml(t: Ticket) {
@@ -141,5 +158,5 @@ export function printShiftReport(sh: Shift, sum: ShiftSummary, s: Settings, devi
     <div class="row b"><span>Expected in drawer</span><span>${money(sum.expectedCash)}</span></div>
     ${sh.counted_cash != null ? `<div class="row"><span>Counted</span><span>${money(sh.counted_cash)}</span></div>
       <div class="row b"><span>Difference</span><span>${diff! >= 0 ? '+' : ''}${money(diff)}</span></div>` : ''}
-    ${sh.notes ? `<div class="s">Note: ${esc(sh.notes)}</div>` : ''}<hr><div class="c s">Printed ${esc(fmtDateTime(new Date().toISOString()))}</div>${creditFooter(s)}<div class="c s">&nbsp;</div>`, 'Shift report');
+    ${sh.notes ? `<div class="s">Note: ${esc(sh.notes)}</div>` : ''}<hr><div class="c s">Printed ${esc(fmtDateTime(new Date().toISOString()))}</div>${creditFooter(s)}<div class="c s">&nbsp;</div>`, 'Shift report', paperOf(s));
 }

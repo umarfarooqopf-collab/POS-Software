@@ -20,6 +20,8 @@ export const DEFAULT_SETTINGS: Record<string, string> = {
   // Receipt footer credit: editable only by the super admin (Settings); empty falls back to these in code.
   footer_powered_by: 'POS System is Powered by Mediumminds Technologies',
   footer_whatsapp: '+92 313 9833396',
+  receipt_logo: '1', // dotted shop logo at the top of bills and receipts
+  receipt_paper: '80', // 80 or 58 (mm)
 };
 
 type DealLine = [qty: number, name: string];

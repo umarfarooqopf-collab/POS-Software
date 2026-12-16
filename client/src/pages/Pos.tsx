@@ -191,7 +191,7 @@ export function PosPage() {
 
       {/* ------------------------------------------------ order panel */}
       <aside className={cls('flex-col border-l bg-white lg:static lg:z-auto lg:flex lg:w-[400px]',
-        showCart ? 'fixed inset-0 top-[60px] z-40 flex w-full' : 'hidden')}>
+        showCart ? 'fixed inset-0 top-[74px] z-40 flex w-full' : 'hidden')}>
         <div className="flex items-center gap-2 border-b p-2">
           <button className="rounded-lg bg-slate-100 px-3 py-2 font-bold lg:hidden" onClick={() => setShowCart(false)}>← Menu</button>
           <div className="flex-1">

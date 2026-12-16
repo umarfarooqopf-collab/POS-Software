@@ -5,13 +5,20 @@ import { ROLE_LABEL, cls } from '../lib/util';
 import { SyncBadge } from './SyncBadge';
 import { ReadyNotifier } from './ReadyNotifier';
 import { useSync } from '../lib/sync';
+import { useEffect } from 'react';
 import { useSettings } from '../lib/hooks';
+import { paperOf } from '../lib/print';
+import { warmReceiptLogo } from '../lib/receiptLogo';
 
 export function Layout() {
   const user = useSession()!;
   const nav = useNavigate();
   const sync = useSync();
-  const brand = useSettings().shop_name || 'Brittian Bite Fast Food';
+  const settings = useSettings();
+  const brand = settings.shop_name || 'Brittian Bite Fast Food';
+  // Prepare the dotted receipt logo in the background so the first bill prints without waiting (works offline).
+  const paper = paperOf(settings);
+  useEffect(() => { if (settings.receipt_logo !== '0') warmReceiptLogo(paper); }, [paper, settings.receipt_logo]);
   const r = user.role;
   const links: [string, string][] = [];
   if (r !== 'kitchen') links.push(['/pos', 'POS'], ['/orders', 'Orders']);
@@ -23,10 +30,10 @@ export function Layout() {
 
   return (
     <div className="flex h-dvh flex-col">
-      <header className="flex min-h-[60px] items-center gap-2 bg-slate-900 px-2 py-2 text-white">
+      <header className="flex min-h-[74px] items-center gap-2 bg-slate-900 px-2 py-1.5 text-white">
         <div className="mr-1 flex shrink-0 items-center gap-2" title={brand}>
-          <img src="/brand-logo.png" alt={brand} width={44} height={44} className="h-11 w-11 shrink-0 rounded-full object-contain" />
-          <span className="hidden max-w-[10rem] text-sm font-black leading-tight xl:block">{brand}</span>
+          <img src="/brand-logo.png" alt={brand} width={60} height={60} className="h-[60px] w-[60px] shrink-0 rounded-full object-contain" />
+          <span className="hidden max-w-[9rem] text-sm font-black leading-tight sm:block">{brand}</span>
         </div>
         <nav className="flex flex-1 gap-1 overflow-x-auto">
           {links.map(([to, label]) => (
