@@ -73,12 +73,24 @@ export const MENU_IMAGE_FILES = new Set<string>([
   "banana-shake.jpg",
   "special-tea.jpg",
 ]);
+/** Drink pictures in client/public/menu-images/ (slug -> /menu-images/<slug>.svg, with <slug>.jpg as fallback). */
+export const DRINK_IMAGE_SLUGS = new Set<string>([
+  "mineral-water-500ml",
+  "mineral-water-1-5-litre",
+  "regular-drink-345ml",
+  "cold-drink-500ml",
+  "cold-drink-can",
+  "cold-drink-1-litre",
+  "cold-drink-1-5-litre",
+  "cold-drink-2-25-litre",
+]);
 
 /** "Hot & Sour Soup" -> "hot-and-sour-soup" */
 export const slug = (s: string) => s.toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 
 /** Local picture path for a menu item or category name, or null when the app ships no picture for it. */
 export function menuImageFor(name: string): string | null {
+  if (DRINK_IMAGE_SLUGS.has(slug(name))) return `/menu-images/${slug(name)}.svg`;
   const file = `${slug(name)}.jpg`;
   return MENU_IMAGE_FILES.has(file) ? `/menu/${file}` : null;
 }

@@ -28,8 +28,13 @@ export const imageUrl = (id: string | null | undefined) => (id ? `/api/files/${i
 export const picture = (x: { image_id?: string | null; image_url?: string | null }) =>
   x.image_id ? imageUrl(x.image_id) : x.image_url || FALLBACK_PHOTO;
 
-/** onError handler for menu <img>: a missing or broken picture shows the generic food photo instead. */
+/**
+ * onError handler for menu <img>: a drink SVG that fails to load tries its JPG twin (/menu-images/x.svg -> x.jpg);
+ * anything else that is missing or broken shows the generic placeholder.
+ */
 export function imgFallback(e: React.SyntheticEvent<HTMLImageElement>) {
   const img = e.currentTarget;
-  if (!img.src.endsWith(FALLBACK_PHOTO)) img.src = FALLBACK_PHOTO;
+  const path = new URL(img.src, location.href).pathname;
+  if (path.startsWith('/menu-images/') && path.endsWith('.svg')) img.src = path.replace(/\.svg$/, '.jpg');
+  else if (!path.endsWith(FALLBACK_PHOTO)) img.src = FALLBACK_PHOTO;
 }

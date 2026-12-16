@@ -341,6 +341,32 @@ export async function runSeed() {
     console.log(`[seed] menu pictures: ${set} items matched, ${none} without a picture file`);
   }
 
+  // 7b. Drink pictures (client/public/menu-images/<slug>.svg, .jpg fallback). Only items that still use a built-in
+  //     picture or none; an uploaded photo (image_id) keeps showing first. Each row gets its own seq.
+  if (!(await flag('_seed_drink_images_v1'))) {
+    let set = 0;
+    await withTx(async (c) => {
+      const products = await cq<{ id: string; name: string; image_url: string | null }>(c,
+        `SELECT id, name, image_url FROM products WHERE deleted_at IS NULL
+           AND (image_url IS NULL OR image_url LIKE '/menu/%' OR image_url LIKE '/menu-images/%')`);
+      for (const p of products) {
+        const url = menuImageFor(p.name);
+        if (!url || url === p.image_url) continue;
+        await cq(c, 'UPDATE products SET image_url = ?, updated_at = ?, seq = ? WHERE id = ?', [url, t, await nextSeq(c), p.id]);
+        set++;
+      }
+      // A category still without a picture takes its first item's picture.
+      const cats = await cq<{ id: string }>(c, 'SELECT id FROM categories WHERE deleted_at IS NULL AND image_url IS NULL AND image_id IS NULL');
+      for (const cat of cats) {
+        const items = await cq<{ name: string }>(c, 'SELECT name FROM products WHERE category_id = ? AND deleted_at IS NULL ORDER BY sort_order, name', [cat.id]);
+        const url = items.map((i) => menuImageFor(i.name)).find(Boolean);
+        if (url) await cq(c, 'UPDATE categories SET image_url = ?, updated_at = ?, seq = ? WHERE id = ?', [url, t, await nextSeq(c), cat.id]);
+      }
+      await cq(c, 'INSERT INTO settings (k, v, created_at, updated_at, seq) VALUES (?,?,?,?,0)', ['_seed_drink_images_v1', t, t, t]);
+    });
+    console.log(`[seed] drink pictures: ${set} items updated`);
+  }
+
   // 8. A few starter tables.
   if (!(await flag('_seed_tables_v1'))) {
     await withTx(async (c) => {

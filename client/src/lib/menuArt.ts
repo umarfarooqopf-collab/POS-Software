@@ -71,6 +71,14 @@ export const MENU_ART: { url: string; label: string }[] = [
   { url: '/menu/oreo-shake.jpg', label: "Oreo Shake" },
   { url: '/menu/banana-shake.jpg', label: "Banana Shake" },
   { url: '/menu/special-tea.jpg', label: "Special Tea" },
+  { url: '/menu-images/mineral-water-500ml.svg', label: "Mineral Water 500ml" },
+  { url: '/menu-images/mineral-water-1-5-litre.svg', label: "Mineral Water 1.5 Litre" },
+  { url: '/menu-images/regular-drink-345ml.svg', label: "Regular Drink 345ml" },
+  { url: '/menu-images/cold-drink-500ml.svg', label: "Cold Drink 500ml" },
+  { url: '/menu-images/cold-drink-can.svg', label: "Cold Drink Can" },
+  { url: '/menu-images/cold-drink-1-litre.svg', label: "Cold Drink 1 Litre" },
+  { url: '/menu-images/cold-drink-1-5-litre.svg', label: "Cold Drink 1.5 Litre" },
+  { url: '/menu-images/cold-drink-2-25-litre.svg', label: "Cold Drink 2.25 Litre" },
 ];
 /** Shown when an item has no picture or its picture fails to load. */
 export const FALLBACK_PHOTO = '/menu/placeholder.svg';
