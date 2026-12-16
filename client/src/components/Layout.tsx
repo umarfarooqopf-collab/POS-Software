@@ -1,5 +1,5 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { logout, useSession, isManager, canPay, canManageStaff } from '../lib/session';
+import { logout, useSession, isManager, canPay, canManageStaff, canManageUsers } from '../lib/session';
 import { getPrefix } from '../lib/device';
 import { ROLE_LABEL, cls } from '../lib/util';
 import { SyncBadge } from './SyncBadge';
@@ -25,7 +25,8 @@ export function Layout() {
   links.push(['/kitchen', 'Kitchen']);
   if (canPay(r)) links.push(['/shift', 'Shift']);
   if (isManager(r)) links.push(['/admin/menu', 'Menu'], ['/admin/tables', 'Tables'], ['/admin/stock', 'Stock'], ['/admin/reports', 'Reports']);
-  if (canManageStaff(r)) links.push(['/admin/users', 'Users'], ['/admin/settings', 'Settings'], ['/admin/audit', 'Audit']);
+  if (canManageUsers(r)) links.push(['/admin/users', 'Users']);
+  if (canManageStaff(r)) links.push(['/admin/settings', 'Settings'], ['/admin/audit', 'Audit']);
   if (isManager(r)) links.push(['/admin/devices', 'Devices']);
 
   return (

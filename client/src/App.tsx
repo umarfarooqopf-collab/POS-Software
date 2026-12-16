@@ -1,6 +1,6 @@
 import { useEffect, type ReactNode } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
-import { useSession, homeFor, isManager, canPay, canManageStaff } from './lib/session';
+import { useSession, homeFor, isManager, canPay, canManageStaff, canManageUsers } from './lib/session';
 import { startSync } from './lib/sync';
 import type { Role } from './lib/db';
 import { Layout } from './components/Layout';
@@ -71,7 +71,7 @@ export function App() {
           <Route path="/admin/stock" element={<Guard allow={isManager}><StockAdmin /></Guard>} />
           <Route path="/admin/reports" element={<Guard allow={isManager}><ReportsPage /></Guard>} />
           <Route path="/admin/devices" element={<Guard allow={isManager}><DevicesAdmin /></Guard>} />
-          <Route path="/admin/users" element={<Guard allow={canManageStaff}><UsersAdmin /></Guard>} />
+          <Route path="/admin/users" element={<Guard allow={canManageUsers}><UsersAdmin /></Guard>} />
           <Route path="/admin/settings" element={<Guard allow={canManageStaff}><SettingsAdmin /></Guard>} />
           <Route path="/admin/audit" element={<Guard allow={canManageStaff}><AuditPage /></Guard>} />
         </Route>

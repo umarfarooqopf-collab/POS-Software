@@ -162,7 +162,9 @@ export function forceLogout(userId: string) {
 
 /** Runs the restaurant (menu, stock, tables, reports, staff). The owner is read-only and never a manager here. */
 export const isManager = (r?: Role) => r === 'super_admin' || r === 'admin' || r === 'reception';
-/** Staff accounts and shop settings. */
+/** Shop settings and the audit log. */
 export const canManageStaff = (r?: Role) => r === 'super_admin' || r === 'reception';
+/** Creating, editing and disabling user accounts: super admin only (the server enforces the same). */
+export const canManageUsers = (r?: Role) => r === 'super_admin';
 export const canPay = (r?: Role) => isManager(r) || r === 'cashier';
 export const homeFor = (r?: Role) => (r === 'owner' ? '/owner' : r === 'kitchen' ? '/kitchen' : '/pos');

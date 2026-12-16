@@ -8,14 +8,11 @@ import { Badge, Btn, Field, Modal, inputCls, toast, useBusy } from '../../compon
 interface U { id: string; name: string; username: string | null; role: string; active: number; is_super: number; last_login_at: string | null; has_pin: number; has_password: number; must_change?: number }
 interface TempCred { name: string; role: string; username: string; pin: string; password: string }
 
-/** Which roles each account type may create, edit and delete (the server enforces the same list). */
-const MANAGEABLE: Record<string, string[]> = {
-  super_admin: ['owner', 'reception', 'admin', 'cashier', 'order_taker', 'kitchen'],
-  reception: ['cashier', 'order_taker', 'kitchen'],
-};
+/** Roles the super admin can give (only the super admin manages users; the server enforces the same). */
+const ASSIGNABLE = ['owner', 'reception', 'cashier', 'order_taker', 'kitchen'];
 const ROLE_HELP: Record<string, string> = {
   owner: 'Read-only phone dashboard: sales, orders, stock, reports. No POS',
-  reception: 'Runs the restaurant: POS, payments, menu, stock, reports, settings, staff (cashiers, order takers, kitchen)',
+  reception: 'Runs the restaurant: POS, payments, menu, stock, reports, shop settings',
   admin: 'Menu, deals, tables, stock, reports',
   cashier: 'Orders, payments, discounts, receipts, shifts',
   order_taker: 'Creates orders and sends them to the kitchen only',
@@ -27,8 +24,7 @@ export function UsersAdmin() {
   const [edit, setEdit] = useState<Partial<U> & { pin?: string; password?: string } | null>(null);
   const [busy, run] = useBusy();
   const me = useSession()!;
-  const roles = MANAGEABLE[me.role] || [];
-  const canEdit = (u: U) => u.is_super ? me.role === 'super_admin' : roles.includes(u.role);
+  const canEdit = (_u: U) => me.role === 'super_admin';
   const [temp, setTemp] = useState<TempCred[]>([]);
   const load = () => api<{ rows: U[] }>('/admin/users').then((r) => setRows(r.rows)).catch((e) => toast(e.message, 'error'));
   useEffect(() => {
@@ -56,7 +52,7 @@ export function UsersAdmin() {
           <Btn className="mt-3" onClick={() => confirm('Have you copied these logins? They cannot be shown again.') && setTemp([])}>I have copied them</Btn>
         </div>
       )}
-      <Btn kind="primary" className="mb-3" onClick={() => setEdit({ name: '', role: 'cashier', active: 1 })}>+ Add user</Btn>
+      {me.role === 'super_admin' && <Btn kind="primary" className="mb-3" onClick={() => setEdit({ name: '', role: 'cashier', active: 1 })}>+ Add user</Btn>}
       <div className="overflow-hidden rounded-xl bg-white shadow-sm">
         {rows.map((u) => (
           <div key={u.id} className={cls('flex items-center gap-3 border-b px-3 py-2 last:border-0', !u.active && 'bg-slate-50 opacity-70')}>
@@ -79,22 +75,30 @@ export function UsersAdmin() {
         ))}
       </div>
       <p className="mt-3 text-sm text-slate-500">Changing a PIN/password, role, or disabling a user logs them out on every terminal. PINs must be unique.</p>
-      {edit && <UserForm roles={roles} initial={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); load(); syncNow(); }} />}
+      {edit && <UserForm rows={rows} initial={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); load(); syncNow(); }} />}
     </div>
   );
 }
 
-function UserForm({ roles, initial, onClose, onSaved }: { roles: string[]; initial: Partial<U> & { pin?: string; password?: string }; onClose: () => void; onSaved: () => void }) {
-  const [f, setF] = useState({ ...initial, pin: '', password: '', must_change: initial.must_change ?? 0 });
+function UserForm({ rows, initial, onClose, onSaved }: { rows: U[]; initial: Partial<U> & { pin?: string; password?: string }; onClose: () => void; onSaved: () => void }) {
+  // Username and password start empty (never prefilled by us or the browser). Editing: empty = keep current.
+  const [f, setF] = useState({ ...initial, username: '', pin: '', password: '', must_change: initial.must_change ?? 0 });
   const [busy, run] = useBusy();
   const isSuper = !!initial.is_super;
+  // An older account (e.g. admin) keeps its role in the list so editing it does not force a change.
+  const roles = initial.role && !isSuper && !ASSIGNABLE.includes(initial.role) ? [...ASSIGNABLE, initial.role] : ASSIGNABLE;
+  const uname = (f.username || '').trim().toLowerCase();
+  const taken = uname ? rows.find((u) => u.id !== f.id && (u.username || '').toLowerCase() === uname) : undefined;
+  const save = () => run(async () => {
+    if (taken) throw new Error(`The username "${uname}" is already used by ${taken.name}. Choose a different username.`);
+    await api(f.id ? `/admin/users/${f.id}` : '/admin/users', { method: f.id ? 'PUT' : 'POST', body: { ...f, username: uname } });
+    toast('Saved', 'success');
+    onSaved();
+  });
   return (
     <Modal title={f.id ? `Edit ${initial.name}` : 'New user'} onClose={onClose}
-      footer={<><Btn onClick={onClose}>Cancel</Btn><Btn kind="primary" disabled={busy} onClick={() => run(async () => {
-        await api(f.id ? `/admin/users/${f.id}` : '/admin/users', { method: f.id ? 'PUT' : 'POST', body: f });
-        toast('Saved', 'success');
-        onSaved();
-      })}>Save</Btn></>}>
+      footer={<><Btn onClick={onClose}>Cancel</Btn><Btn kind="primary" disabled={busy || !!taken} onClick={save}>Save</Btn></>}>
+      <form autoComplete="off" onSubmit={(e) => { e.preventDefault(); save(); }}>
       <Field label="Name"><input className={inputCls} value={f.name || ''} onChange={(e) => setF({ ...f, name: e.target.value })} autoFocus /></Field>
       {isSuper ? <p className="mb-3 rounded bg-violet-50 p-2 text-sm">Super admin: role cannot change and the account cannot be disabled or deleted.</p> : (
         <Field label="Role">
@@ -109,14 +113,21 @@ function UserForm({ roles, initial, onClose, onSaved }: { roles: string[]; initi
         </Field>
       )}
       <Field label={f.id ? 'New PIN (leave empty to keep)' : 'PIN (4-8 digits)'}>
-        <input className={inputCls} inputMode="numeric" value={f.pin} onChange={(e) => setF({ ...f, pin: e.target.value.replace(/\D/g, '').slice(0, 8) })} />
+        <input className={inputCls} inputMode="numeric" name="staff-pin-code" id="staff-pin-code" autoComplete="off" value={f.pin} onChange={(e) => setF({ ...f, pin: e.target.value.replace(/\D/g, '').slice(0, 8) })} />
       </Field>
-      <Field label="Username (for password login, optional)"><input className={inputCls} autoCapitalize="none" value={f.username || ''} onChange={(e) => setF({ ...f, username: e.target.value })} /></Field>
+      <Field label={f.id ? `Username (now: ${initial.username ? '@' + initial.username : 'none'}; leave empty to keep)` : 'Username (for password login, optional)'}>
+        <input className={cls(inputCls, taken && 'border-red-500')} name="staff-handle" id="staff-handle" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+          data-lpignore="true" data-1p-ignore="true" value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} />
+        {taken && <p className="mt-1 text-sm font-semibold text-red-600">The username "{uname}" is already used by {taken.name}. Choose a different username.</p>}
+      </Field>
       <Field label={f.id ? 'New password (leave empty to keep)' : 'Password (optional, min 6)'}>
-        <input className={inputCls} type="password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />
+        <input className={inputCls} type="password" name="staff-new-secret" id="staff-new-secret" autoComplete="new-password"
+          data-lpignore="true" data-1p-ignore="true" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />
       </Field>
       {!isSuper && <label className="mb-2 flex items-center gap-2"><input type="checkbox" checked={!!f.must_change} onChange={(e) => setF({ ...f, must_change: e.target.checked ? 1 : 0 })} /> Must choose own PIN/password at next login</label>}
       {!isSuper && <label className="flex items-center gap-2"><input type="checkbox" checked={!!f.active} onChange={(e) => setF({ ...f, active: e.target.checked ? 1 : 0 })} /> Active</label>}
+      <button type="submit" hidden />
+      </form>
     </Modal>
   );
 }
