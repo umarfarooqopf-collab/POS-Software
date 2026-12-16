@@ -19,7 +19,7 @@ export default defineConfig({
     react(),
     tailwindcss(),
     VitePWA({
-      registerType: 'prompt', // show "Update available" instead of swapping code in the middle of a sale
+      registerType: 'autoUpdate', // silent updates; registered by client/src/lib/swUpdate.ts, which never reloads the page
       injectRegister: false,
       includeAssets: ['icon.svg', 'icon-192.png', 'icon-512.png'],
       manifest: {
@@ -41,6 +41,9 @@ export default defineConfig({
       workbox: {
         // Menu pictures (/menu/*.jpg, ~3 MB) are precached so every terminal shows them offline.
         globPatterns: ['**/*.{js,css,html,svg,png,jpg,webp,ico,woff2,mp3}'],
+        // New version takes over in the background; the open page is not reloaded (see swUpdate.ts).
+        skipWaiting: true,
+        clientsClaim: true,
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api\//],
         cleanupOutdatedCaches: true,

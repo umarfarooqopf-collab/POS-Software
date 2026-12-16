@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { useSettings } from '../../lib/hooks';
-import { printHtml } from '../../lib/print';
+import { creditFooter, printHtml } from '../../lib/print';
 import { imageUrl } from '../../lib/image';
 import { METHOD_LABEL, TYPE_LABEL, downloadFile, fmtDateTime, money, toCsv } from '../../lib/util';
 import { Badge, Btn, Empty, inputCls, toast } from '../../components/ui';
@@ -63,7 +63,7 @@ export function ReportsPage() {
       <div class="b">By order type</div>${d.by_type.map((t: any) => r(`${TYPE_LABEL[t.type]} (${t.orders})`, money(t.total))).join('')}<hr>
       ${r('Voided orders', `${d.voids.count} / ${money(d.voids.amount)}`)}${r('Still open', `${d.open.count} / ${money(d.open.amount)}`)}<hr>
       <div class="b">Items</div>${d.by_item.map((i: any) => r(`${i.qty} x ${i.name}`, money(i.amount))).join('')}
-      <hr><div class="c s">Printed ${fmtDateTime(new Date().toISOString())}</div>`, 'Z report');
+      <hr><div class="c s">Printed ${fmtDateTime(new Date().toISOString())}</div>${creditFooter(settings)}<div class="c s">&nbsp;</div>`, 'Z report');
   }
 
   return (

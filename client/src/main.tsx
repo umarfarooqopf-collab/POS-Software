@@ -7,11 +7,13 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { initDevice } from './lib/device';
 import { unlockAudioOnFirstTap } from './lib/sound';
 import { installErrorLogging } from './lib/errors';
+import { registerServiceWorker } from './lib/swUpdate';
 
 async function boot() {
   await initDevice();
   unlockAudioOnFirstTap();
   installErrorLogging();
+  registerServiceWorker();
   // Ask the browser not to clear the offline data when storage gets low.
   navigator.storage?.persist?.().catch(() => {});
   createRoot(document.getElementById('root')!).render(

@@ -17,6 +17,9 @@ export const DEFAULT_SETTINGS: Record<string, string> = {
   receipt_footer: 'Thank you for your visit!',
   banks: 'Meezan Bank, HBL, UBL, MCB, Allied Bank, Bank Alfalah, Faysal Bank',
   poll_seconds: '4',
+  // Receipt footer credit: editable only by the super admin (Settings); empty falls back to these in code.
+  footer_powered_by: 'POS System is Powered by Mediumminds Technologies',
+  footer_whatsapp: '+92 313 9833396',
 };
 
 type DealLine = [qty: number, name: string];

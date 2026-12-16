@@ -25,7 +25,8 @@ export function PaymentModal({ orderId, onClose, onPaid }: { orderId: string; on
   const [bank, setBank] = useState('');
   const [reference, setReference] = useState('');
   const [shot, setShot] = useState<string | null>(null);
-  const [printIt, setPrintIt] = useState(true);
+  // Set once the order is fully paid: the popup then shows "Payment successful" (nothing prints by itself).
+  const [done, setDone] = useState<{ order: Order; change: number } | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => { currentShift(user.id).then((s) => setShift(s ?? null)); }, [user.id]);
@@ -38,6 +39,28 @@ export function PaymentModal({ orderId, onClose, onPaid }: { orderId: string; on
 
   // Default the amount box to what is still owed whenever it changes.
   useEffect(() => { setAmount(remaining ? String(remaining) : ''); setReceived(''); }, [remaining, method]);
+
+  if (done) {
+    const printBill = async () => {
+      const items = await db.order_items.where('order_id').equals(orderId).toArray();
+      const pays = await db.payments.where('order_id').equals(orderId).toArray();
+      printReceipt(done.order, items, pays, settings);
+    };
+    return (
+      <Modal title={`Payment · ${done.order.order_no}`} onClose={onClose}
+        footer={<><Btn onClick={printBill}>Print bill</Btn><Btn kind="success" className="px-8" autoFocus onClick={onClose}>Done</Btn></>}>
+        <div className="py-2 text-center">
+          <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-full bg-emerald-100 text-4xl text-emerald-600">✓</div>
+          <div className="text-2xl font-black text-emerald-700">Payment successful</div>
+          <div className="mt-1 text-slate-600">{done.order.order_no} · {money(done.order.total)} paid</div>
+          <div className="mx-auto mt-4 max-w-xs rounded-xl bg-slate-900 p-4 text-white">
+            <div className="text-xs uppercase tracking-wide text-slate-400">Change to return</div>
+            <div className="text-4xl font-black">{money(done.change)}</div>
+          </div>
+        </div>
+      </Modal>
+    );
+  }
 
   if (!order) return null;
   if (order.status !== 'open') {
@@ -90,15 +113,12 @@ export function PaymentModal({ orderId, onClose, onPaid }: { orderId: string; on
     try {
       const updated = await addPayments(orderId, allLines, user, shift!);
       if (updated.status === 'paid') {
-        toast(`Paid ${updated.order_no}`, 'success');
-        if (printIt) {
-          const items = await db.order_items.where('order_id').equals(orderId).toArray();
-          const pays = await db.payments.where('order_id').equals(orderId).toArray();
-          printReceipt(updated, items, pays, settings);
-        }
+        setDone({ order: updated, change: round2(allLines.reduce((sum, l) => sum + (l.change_amount || 0), 0)) });
         onPaid?.(updated);
-      } else toast(`Part payment saved. ${money(updated.total - updated.paid_amount)} still due.`);
-      onClose();
+      } else {
+        toast(`Part payment saved. ${money(updated.total - updated.paid_amount)} still due.`);
+        onClose();
+      }
     } catch (e: any) {
       toast(e?.message || 'Payment failed', 'error');
     } finally {
@@ -112,7 +132,6 @@ export function PaymentModal({ orderId, onClose, onPaid }: { orderId: string; on
   return (
     <Modal title={`Payment · ${order.order_no}`} onClose={onClose} wide
       footer={<>
-        <label className="mr-auto flex items-center gap-2 text-sm"><input type="checkbox" checked={printIt} onChange={(e) => setPrintIt(e.target.checked)} /> Print receipt</label>
         <Btn onClick={onClose}>Cancel</Btn>
         {lines.length > 0 && remaining > 0 && <Btn kind="dark" disabled={busy} onClick={() => finish(lines)}>Save part payment</Btn>}
         <Btn kind="success" className="px-6" disabled={busy || remaining > 0 || !lines.length} onClick={() => finish(lines)}>

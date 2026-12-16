@@ -5,7 +5,6 @@ import { startSync } from './lib/sync';
 import type { Role } from './lib/db';
 import { Layout } from './components/Layout';
 import { Toasts } from './components/ui';
-import { UpdateBanner } from './components/UpdateBanner';
 import { LoginPage } from './pages/Login';
 import { PosPage } from './pages/Pos';
 import { KitchenPage } from './pages/Kitchen';
@@ -60,7 +59,6 @@ export function App() {
         <Route path="*" element={<Navigate to={user ? homeFor(user.role) : '/login'} replace />} />
       </Routes>
       <Toasts />
-      <UpdateBanner />
     </>
   );
 }

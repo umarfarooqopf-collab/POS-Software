@@ -13,6 +13,8 @@ const FIELDS: { k: string; label: string; hint?: string; textarea?: boolean }[] 
   { k: 'tax_rate', label: 'Tax / GST %', hint: '0 for no tax' },
   { k: 'receipt_footer', label: 'Receipt footer', textarea: true },
   { k: 'banks', label: 'Banks for "Bank Transfer" (comma separated)', textarea: true },
+  { k: 'footer_powered_by', label: 'Receipt credit line (bottom of every receipt)', hint: 'Super admin only. Leave empty to use the default.' },
+  { k: 'footer_whatsapp', label: 'Receipt credit WhatsApp number', hint: 'Printed next to a WhatsApp icon under the credit line.' },
   { k: 'poll_seconds', label: 'Sync / kitchen refresh every (seconds)', hint: '3-5 recommended. Lower = faster kitchen updates, more server load.' },
 ];
 

@@ -23,12 +23,12 @@ export function Layout() {
 
   return (
     <div className="flex h-dvh flex-col">
-      <header className="flex items-center gap-2 bg-slate-900 px-2 py-1.5 text-white">
-        <div className="mr-1 max-w-[9rem] truncate rounded bg-orange-600 px-2 py-1 text-sm font-black leading-tight sm:max-w-[14rem]" title={brand}>{brand}</div>
+      <header className="flex min-h-[60px] items-center gap-2 bg-slate-900 px-2 py-2 text-white">
+        <div className="mr-1 max-w-[9rem] truncate rounded-lg bg-orange-600 px-3 py-2.5 text-sm font-black leading-tight sm:max-w-[14rem]" title={brand}>{brand}</div>
         <nav className="flex flex-1 gap-1 overflow-x-auto">
           {links.map(([to, label]) => (
             <NavLink key={to} to={to}
-              className={({ isActive }) => cls('whitespace-nowrap rounded-lg px-3 py-2 text-sm font-semibold', isActive ? 'bg-orange-600' : 'hover:bg-slate-700')}>
+              className={({ isActive }) => cls('flex min-h-[44px] items-center whitespace-nowrap rounded-lg px-4 py-3 text-sm font-semibold', isActive ? 'bg-orange-600' : 'hover:bg-slate-700')}>
               {label}
             </NavLink>
           ))}
@@ -38,7 +38,7 @@ export function Layout() {
           <div className="text-sm font-bold">{user.name}{user.offline && <span className="ml-1 text-xs text-amber-400">(offline login)</span>}</div>
           <div className="text-xs text-slate-400">{ROLE_LABEL[r]} · {getPrefix() || 'no terminal id'}</div>
         </div>
-        <button className="rounded-lg bg-slate-700 px-3 py-2 text-sm font-semibold hover:bg-slate-600"
+        <button className="min-h-[44px] rounded-lg bg-slate-700 px-4 py-3 text-sm font-semibold hover:bg-slate-600"
           onClick={() => { logout(); nav('/login'); }}>Logout</button>
       </header>
       {sync.waitingFor.length > 0 && (

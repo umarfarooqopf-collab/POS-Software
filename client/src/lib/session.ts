@@ -100,6 +100,17 @@ async function offlinePinLogin(pin: string): Promise<SessionUser | null> {
   return null;
 }
 
+/**
+ * Manager approval: checks a PIN against the managers (admin / super admin) stored on this device,
+ * so it also works offline. Returns the approving manager's name, or null.
+ */
+export async function verifyManagerPin(pin: string): Promise<string | null> {
+  if (!/^\d{4,8}$/.test(pin)) return null;
+  const managers = (await db.users.toArray()).filter((u) => u.active && !u.deleted_at && u.pin_hash && isManager(u.role));
+  for (const u of managers) if (await bcrypt.compare(pin, u.pin_hash!)) return u.name;
+  return null;
+}
+
 /** Keeps tokens so this user's queued sales still upload after logout. */
 export function logout() {
   if (session) memoryPins.delete(session.id);

@@ -11,6 +11,8 @@ import { printBill } from '../lib/print';
 import { TYPE_LABEL, cls, money, nowIso, uuid } from '../lib/util';
 import { Badge, Btn, Empty, Field, Modal, SearchBox, inputCls, toast, useBusy, useDebounced } from '../components/ui';
 import { PaymentModal } from '../components/PaymentModal';
+import { OrderPopup, VoidOrderModal } from '../components/OrderPopup';
+import { TYPE_ICON } from '../components/icons';
 
 const CART_KEY = 'pos_cart';
 
@@ -29,7 +31,7 @@ export function PosPage() {
   const [cart, setCartState] = useState<Cart>(loadSavedCart);
   const [cat, setCat] = useState<string>('all');
   const [search, setSearch] = useState('');
-  const [modal, setModal] = useState<null | 'tables' | 'open' | 'discount' | 'void' | 'customer' | { note: string } | { pay: string } | { variant: Product }>(null);
+  const [modal, setModal] = useState<null | 'tables' | 'open' | 'discount' | 'void' | 'customer' | { note: string } | { pay: string; back?: boolean } | { view: string } | { variant: Product }>(null);
   const query = useDebounced(search, 150);
   const [showCart, setShowCart] = useState(false);
   const [busy, run] = useBusy();
@@ -137,7 +139,7 @@ export function PosPage() {
     <div className="flex h-full">
       {/* ------------------------------------------------ menu */}
       <section className="flex min-w-0 flex-1 flex-col">
-        <div className="flex gap-2 overflow-x-auto border-b bg-white p-2">
+        <div className="flex gap-2 overflow-x-auto border-b bg-white px-2 py-2.5">
           <CatBtn active={!searching && cat === 'all'} onClick={() => { setCat('all'); setSearch(''); }}>All</CatBtn>
           {activeCats.map((c) => <CatBtn key={c.id} active={!searching && cat === c.id} onClick={() => { setCat(c.id); setSearch(''); }}>{c.name}</CatBtn>)}
         </div>
@@ -189,22 +191,27 @@ export function PosPage() {
 
       {/* ------------------------------------------------ order panel */}
       <aside className={cls('flex-col border-l bg-white lg:static lg:z-auto lg:flex lg:w-[400px]',
-        showCart ? 'fixed inset-0 top-[52px] z-40 flex w-full' : 'hidden')}>
+        showCart ? 'fixed inset-0 top-[60px] z-40 flex w-full' : 'hidden')}>
         <div className="flex items-center gap-2 border-b p-2">
           <button className="rounded-lg bg-slate-100 px-3 py-2 font-bold lg:hidden" onClick={() => setShowCart(false)}>← Menu</button>
           <div className="flex-1">
             <div className="font-bold">{cart.order_no || 'New order'}</div>
             {isExisting && <div className="text-xs text-slate-500">by {cart.created_by_name}</div>}
           </div>
-          <Btn kind="ghost" onClick={() => setModal('open')}>Open orders</Btn>
+          <Btn kind="ghost" onClick={() => setModal('open')}>Order List</Btn>
           <Btn kind="secondary" onClick={newOrder}>New</Btn>
         </div>
 
         <div className="grid grid-cols-3 gap-1 p-2">
-          {(['dine_in', 'takeaway', 'delivery'] as OrderType[]).map((ty) => (
-            <button key={ty} onClick={() => setCart({ ...cart, type: ty })}
-              className={cls('rounded-lg py-2 text-sm font-bold', cart.type === ty ? 'bg-slate-900 text-white' : 'bg-slate-100')}>{TYPE_LABEL[ty]}</button>
-          ))}
+          {(['dine_in', 'takeaway', 'delivery'] as OrderType[]).map((ty) => {
+            const Icon = TYPE_ICON[ty];
+            return (
+              <button key={ty} onClick={() => setCart({ ...cart, type: ty })}
+                className={cls('flex items-center justify-center gap-1.5 rounded-lg py-2 text-sm font-bold', cart.type === ty ? 'bg-slate-900 text-white' : 'bg-slate-100')}>
+                <Icon className="h-5 w-5 shrink-0" />{TYPE_LABEL[ty]}
+              </button>
+            );
+          })}
         </div>
 
         <div className="space-y-2 px-2 pb-2">
@@ -292,27 +299,38 @@ export function PosPage() {
             setModal(null);
           }} />
       )}
-      {modal === 'open' && <OpenOrders onClose={() => setModal(null)} onOpen={async (id) => {
-        if (unsent.length && !confirm('Leave the items not yet sent and open this order?')) return;
-        const c = await loadCart(id);
-        if (c) setCart(c);
-        setModal(null);
-        setShowCart(true);
-      }} />}
+      {modal === 'open' && <OrderList onClose={() => setModal(null)} onView={(id) => setModal({ view: id })} />}
+      {modal && typeof modal === 'object' && 'view' in modal && (
+        <OrderPopup orderId={modal.view}
+          onClose={() => setModal('open')}
+          onPay={(id) => setModal({ pay: id, back: true })}
+          onEdit={async (id) => {
+            // Only "Edit order" loads an order into the sales screen.
+            if (cart.order_id !== id && unsent.length && !confirm('Items not sent to the kitchen will be lost. Edit this order instead?')) return;
+            const c = await loadCart(id);
+            if (c) setCart(c);
+            setModal(null);
+            setShowCart(true);
+          }}
+          onVoided={(id) => { if (cart.order_id === id) setCart(emptyCart(cart.type)); setModal('open'); }} />
+      )}
       {modal === 'customer' && <CustomerModal cart={cart} onClose={() => setModal(null)} onSave={(p) => { setCart({ ...cart, ...p }); setModal(null); }} />}
       {modal === 'discount' && <DiscountModal cart={cart} subtotal={t.subtotal} onClose={() => setModal(null)} onSave={(mode, value) => { setCart({ ...cart, discount_mode: mode, discount_value: value }); setModal(null); }} />}
       {modal && typeof modal === 'object' && 'note' in modal && (
         <NoteModal initial={cart.items.find((i) => i.id === modal.note)?.notes || ''} onClose={() => setModal(null)}
           onSave={(n) => { updateItem(modal.note, { notes: n }); setModal(null); }} />
       )}
-      {modal === 'void' && <VoidModal onClose={() => setModal(null)} onVoid={(reason) => run(async () => {
+      {modal === 'void' && <VoidOrderModal orderNo={cart.order_no || ''} onClose={() => setModal(null)} onVoid={async (reason) => {
         await voidOrder(cart.order_id!, reason, user);
         toast(`${cart.order_no} voided`);
         setCart(emptyCart(cart.type));
         setModal(null);
-      })} />}
+      }} />}
       {modal && typeof modal === 'object' && 'pay' in modal && (
-        <PaymentModal orderId={modal.pay} onClose={() => setModal(null)} onPaid={() => { setCart(emptyCart(cart.type)); setShowCart(false); }} />
+        <PaymentModal orderId={modal.pay}
+          // From the Order List: go back to that order's popup; otherwise back to the sales screen.
+          onClose={() => setModal(modal.back ? { view: modal.pay } : null)}
+          onPaid={(o) => { if (!modal.back || cart.order_id === o.id) { setCart(emptyCart(cart.type)); setShowCart(false); } }} />
       )}
     </div>
   );
@@ -337,7 +355,7 @@ function VariantPicker({ product, onPick, onClose }: { product: Product; onPick:
 }
 
 function CatBtn({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
-  return <button onClick={onClick} className={cls('whitespace-nowrap rounded-full px-4 py-2 text-sm font-bold', active ? 'bg-orange-600 text-white' : 'bg-slate-100 text-slate-700')}>{children}</button>;
+  return <button onClick={onClick} className={cls('min-h-[44px] whitespace-nowrap rounded-full px-5 py-3 text-sm font-bold', active ? 'bg-orange-600 text-white' : 'bg-slate-100 text-slate-700')}>{children}</button>;
 }
 function QtyBtn({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
   return <button onClick={onClick} className="h-8 w-8 rounded-lg bg-slate-100 text-lg font-bold active:bg-orange-100">{children}</button>;
@@ -378,7 +396,7 @@ function TablePicker({ current, occupied, onPick, onOpenOrder, onClose }: {
   );
 }
 
-function OpenOrders({ onOpen, onClose }: { onOpen: (id: string) => void; onClose: () => void }) {
+function OrderList({ onView, onClose }: { onView: (id: string) => void; onClose: () => void }) {
   const orders = useLiveQuery(() => db.orders.where('status').equals('open').reverse().sortBy('created_at'), [], []);
   const tickets = useLiveQuery(() => db.tickets.where('status').anyOf('new', 'preparing', 'ready').toArray(), [], []);
   const stat = (id: string) => {
@@ -389,11 +407,11 @@ function OpenOrders({ onOpen, onClose }: { onOpen: (id: string) => void; onClose
     return null;
   };
   return (
-    <Modal title={`Open orders (${orders.length})`} onClose={onClose} wide>
-      {orders.length === 0 && <Empty>No open orders.</Empty>}
+    <Modal title={`Order List (${orders.length})`} onClose={onClose} wide>
+      {orders.length === 0 && <Empty>The Order List is empty: no unpaid orders.</Empty>}
       <div className="divide-y">
         {orders.map((o) => (
-          <button key={o.id} onClick={() => onOpen(o.id)} className="flex w-full items-center gap-3 px-2 py-3 text-left hover:bg-slate-50">
+          <button key={o.id} onClick={() => onView(o.id)} className="flex w-full items-center gap-3 px-2 py-3 text-left hover:bg-slate-50">
             <div className="flex-1">
               <div className="font-bold">{o.order_no} <span className="font-normal text-slate-500">· {TYPE_LABEL[o.type]}</span> {stat(o.id)}</div>
               <div className="text-sm text-slate-600">{o.table_name || o.customer_name || o.customer_phone || '—'} · by {o.created_by_name} · {new Date(o.created_at).toLocaleTimeString()}</div>
@@ -466,12 +484,3 @@ function DiscountModal({ cart, subtotal, onSave, onClose }: { cart: Cart; subtot
   );
 }
 
-function VoidModal({ onVoid, onClose }: { onVoid: (reason: string) => void; onClose: () => void }) {
-  const [r, setR] = useState('');
-  return (
-    <Modal title="Void order" onClose={onClose} footer={<><Btn onClick={onClose}>Cancel</Btn><Btn kind="danger" disabled={!r.trim()} onClick={() => onVoid(r.trim())}>Void order</Btn></>}>
-      <p className="mb-2 text-slate-600">The order is cancelled and the table is freed. This is recorded in the audit log.</p>
-      <Field label="Reason"><input className={inputCls} value={r} onChange={(e) => setR(e.target.value)} autoFocus /></Field>
-    </Modal>
-  );
-}

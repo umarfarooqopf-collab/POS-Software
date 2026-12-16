@@ -20,9 +20,26 @@ table { width: 100%; border-collapse: collapse; } td { vertical-align: top; padd
 .kitem { font-size: 16px; font-weight: bold; margin-top: 4px; }
 .kdeal { font-size: 12px; padding-left: 14px; }
 .knote { font-size: 14px; padding-left: 14px; font-weight: bold; }
+.credit { margin-top: 6px; text-align: center; font-size: 9px; line-height: 1.35; word-wrap: break-word; }
+.credit svg { width: 10px; height: 10px; vertical-align: -1px; margin-right: 2px; }
 `;
 
+/** Fixed footer credit (defaults live in code; only the super admin can change them in Settings). */
+export const DEFAULT_FOOTER_POWERED_BY = 'POS System is Powered by Mediumminds Technologies';
+export const DEFAULT_FOOTER_WHATSAPP = '+92 313 9833396';
+
+/** Black-and-white WhatsApp-style icon (speech bubble with a phone handset) that prints cleanly. */
+const WHATSAPP_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="#000" stroke-width="2" stroke-linejoin="round" d="M12 2.8a9.2 9.2 0 0 0-7.9 13.9L3 21l4.4-1.1A9.2 9.2 0 1 0 12 2.8z"/><path fill="#000" d="M9.1 7.3c-.2-.5-.4-.5-.6-.5h-.5c-.2 0-.5.1-.7.3-.3.3-.9.9-.9 2.2s.9 2.5 1 2.7c.1.2 1.8 2.9 4.5 3.9 2.2.9 2.7.7 3.2.7.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.6-.3l-1.9-.9c-.3-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.6.1-.3-.1-1.1-.4-2.1-1.3-.8-.7-1.3-1.5-1.5-1.8-.1-.3 0-.4.1-.5l.4-.5c.2-.2.2-.3.3-.5.1-.2 0-.4 0-.5l-.9-2z"/></svg>`;
+
+export function creditFooter(s: Settings) {
+  const line = (s.footer_powered_by || '').trim() || DEFAULT_FOOTER_POWERED_BY;
+  const wa = (s.footer_whatsapp || '').trim() || DEFAULT_FOOTER_WHATSAPP;
+  return `<div class="credit">${esc(line)}<br>${WHATSAPP_SVG}${esc(wa)}</div>`;
+}
+
 /** Prints HTML through a hidden iframe so the POS screen stays as it is. */
+
+
 export function printHtml(body: string, title = 'Print') {
   const iframe = document.createElement('iframe');
   iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
@@ -83,12 +100,12 @@ export function printReceipt(o: Order, items: OrderItem[], payments: Payment[], 
     ${pays || ''}
     ${o.status === 'paid' ? '<div class="c b">PAID</div>' : due > 0 ? `<div class="row b"><span>BALANCE DUE</span><span>${money(due)}</span></div>` : ''}
     ${o.paid_by_name ? `<div class="s">Cashier: ${esc(o.paid_by_name)}</div>` : ''}
-    <hr><div class="c">${esc(s.receipt_footer || 'Thank you!')}</div><div class="c s">&nbsp;</div>`, `Receipt ${o.order_no}`);
+    <hr><div class="c">${esc(s.receipt_footer || 'Thank you!')}</div>${creditFooter(s)}<div class="c s">&nbsp;</div>`, `Receipt ${o.order_no}`);
 }
 
 export function printBill(o: Order, items: OrderItem[], s: Settings) {
   printHtml(`${header(s)}<hr><div class="c b">BILL (NOT PAID)</div>${orderInfo(o)}<hr>${itemsTable(items)}<hr>${totalsBlock(o)}<hr>
-    <div class="c">${esc(s.receipt_footer || '')}</div>`, `Bill ${o.order_no}`);
+    <div class="c">${esc(s.receipt_footer || 'Thank you!')}</div>${creditFooter(s)}<div class="c s">&nbsp;</div>`, `Bill ${o.order_no}`);
 }
 
 export function kitchenTicketHtml(t: Ticket) {
@@ -124,5 +141,5 @@ export function printShiftReport(sh: Shift, sum: ShiftSummary, s: Settings, devi
     <div class="row b"><span>Expected in drawer</span><span>${money(sum.expectedCash)}</span></div>
     ${sh.counted_cash != null ? `<div class="row"><span>Counted</span><span>${money(sh.counted_cash)}</span></div>
       <div class="row b"><span>Difference</span><span>${diff! >= 0 ? '+' : ''}${money(diff)}</span></div>` : ''}
-    ${sh.notes ? `<div class="s">Note: ${esc(sh.notes)}</div>` : ''}<hr><div class="c s">Printed ${esc(fmtDateTime(new Date().toISOString()))}</div>`, 'Shift report');
+    ${sh.notes ? `<div class="s">Note: ${esc(sh.notes)}</div>` : ''}<hr><div class="c s">Printed ${esc(fmtDateTime(new Date().toISOString()))}</div>${creditFooter(s)}<div class="c s">&nbsp;</div>`, 'Shift report');
 }
