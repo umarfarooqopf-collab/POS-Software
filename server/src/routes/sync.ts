@@ -1,4 +1,5 @@
 import { Router, type NextFunction, type Request, type Response } from 'express';
+import { z } from 'zod';
 import { q, cq, withTx, nextSeq, dt, now, type Conn } from '../db';
 import { can, requireAuth, audit, type AuthUser } from '../auth';
 import { HttpError, isUuid, money, num, str, uuid } from '../util';
@@ -31,8 +32,12 @@ const RECENT_DAYS = 2;
 
 const lastSeen = new Map<string, number>();
 
+const PullQuery = z.object({ since: z.coerce.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0) }).passthrough();
+
 syncRouter.get('/sync/pull', notOwner, async (req, res) => {
-  const since = Math.max(0, Math.floor(num(req.query.since, 0)));
+  const parsed = PullQuery.safeParse(req.query);
+  if (!parsed.success) throw new HttpError(400, 'since must be a whole number of 0 or more');
+  const since = parsed.data.since;
   const head = Number((await q('SELECT v FROM seq_counter WHERE id = 1'))[0]?.v ?? 0);
 
   // Note the terminal as alive (at most once a minute per device).
@@ -67,23 +72,86 @@ syncRouter.get('/sync/pull', notOwner, async (req, res) => {
 
 /* ------------------------------------------------------------------ push */
 
+/* Validation (Zod). The envelope must be right or the whole request is refused (400). Each op's payload is then
+   checked on its own: a bad op is "rejected" (shown as failed on the terminal) without blocking the others.
+   Payloads are .passthrough(): the apply functions below still clean and clamp every field they store. */
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const zId = z.string().regex(UUID_RE, 'must be a UUID');
+const zOptId = zId.nullish();
+const zNum = z.coerce.number().finite();
+
+const OP_NAMES = ['order.save', 'ticket.create', 'ticket.status', 'payment.add', 'shift.save'] as const;
+
+export const PushBody = z.object({
+  ops: z.array(z.object({
+    id: z.string().max(64),
+    op: z.string().max(30),
+    entity_id: z.string().max(64).nullish(),
+    payload: z.unknown(),
+    created_at: z.string().max(40).nullish(),
+  }).passthrough()).max(100),
+}).passthrough();
+
+const OrderItemPayload = z.object({
+  id: zId, product_id: zOptId, name: z.string().max(500).nullish(), qty: zNum.min(0).max(100000),
+  unit_price: zNum.min(0), voided: z.union([z.number(), z.boolean()]).nullish(), ticket_id: zOptId,
+}).passthrough();
+
+export const PAYLOADS: Record<(typeof OP_NAMES)[number], z.ZodTypeAny> = {
+  'order.save': z.object({
+    id: zId, type: z.enum(['dine_in', 'takeaway', 'delivery']), status: z.string().max(10).nullish(),
+    table_id: zOptId, discount: zNum.min(0).nullish(), tax: zNum.min(0).nullish(),
+    base_seq: zNum.min(0).nullish(), items: z.array(OrderItemPayload).max(500).default([]),
+  }).passthrough(),
+  'ticket.create': z.object({ id: zId, order_id: zId, items: z.array(z.object({ qty: zNum.min(0).nullish() }).passthrough()).max(500).default([]) }).passthrough(),
+  'ticket.status': z.object({ ticket_id: zId, status: z.enum(['new', 'preparing', 'ready', 'served']), at: z.string().max(40).nullish() }).passthrough(),
+  'payment.add': z.object({ id: zId, order_id: zId, method: z.string().max(20), amount: zNum.gt(0), shift_id: zOptId, offline: z.boolean().nullish() }).passthrough(),
+  'shift.save': z.object({ id: zId, status: z.enum(['open', 'closed']).nullish(), opening_cash: zNum.nullish(), counted_cash: zNum.nullish() }).passthrough(),
+};
+
+const zodMessage = (e: z.ZodError) => e.issues.slice(0, 3).map((i) => `${i.path.join('.') || 'payload'}: ${i.message}`).join('; ');
+
 interface Op {
   id: string;
   op: string;
-  entity_id?: string;
+  entity_id?: string | null;
   payload: any;
-  created_at?: string;
+  created_at?: string | null;
 }
 
 class Retry extends Error {}
 class Reject extends Error {}
 
+/** The order an op belongs to: ops for one order must be applied in the order the terminal made them. */
+const orderKey = (op: Op) => (op.op === 'order.save' ? op.payload?.id : op.payload?.order_id) || op.entity_id || op.id;
+
 syncRouter.post('/sync/push', notOwner, async (req, res) => {
-  const ops: Op[] = Array.isArray(req.body?.ops) ? req.body.ops.slice(0, 100) : [];
+  const body = PushBody.safeParse(req.body);
+  if (!body.success) throw new HttpError(400, 'Bad sync request: ' + zodMessage(body.error));
+  const ops = body.data.ops as Op[];
   const results: { id: string; status: 'ok' | 'rejected' | 'retry'; error?: string }[] = [];
+  // When an op must be retried, later ops for the same order wait too, so an older change can never land after a newer one.
+  const held = new Set<string>();
   for (const op of ops) {
-    if (!isUuid(op?.id)) {
-      results.push({ id: String(op?.id), status: 'rejected', error: 'bad op id' });
+    if (!isUuid(op.id)) {
+      results.push({ id: String(op.id), status: 'rejected', error: 'bad op id' });
+      continue;
+    }
+    const schema = PAYLOADS[op.op as (typeof OP_NAMES)[number]];
+    if (!schema) {
+      results.push({ id: op.id, status: 'rejected', error: `unknown op ${op.op}` });
+      continue;
+    }
+    const payload = schema.safeParse(op.payload);
+    if (!payload.success) {
+      results.push({ id: op.id, status: 'rejected', error: 'invalid data: ' + zodMessage(payload.error) });
+      continue;
+    }
+    op.payload = payload.data;
+    const key = String(orderKey(op));
+    if (held.has(key)) {
+      results.push({ id: op.id, status: 'retry', error: 'waiting for an earlier change to the same order' });
       continue;
     }
     try {
@@ -96,15 +164,16 @@ syncRouter.post('/sync/push', notOwner, async (req, res) => {
       });
       results.push({ id: op.id, status: 'ok' });
     } catch (e: any) {
-      if (e instanceof Retry) results.push({ id: op.id, status: 'retry', error: e.message });
+      if (e instanceof Retry) { held.add(key); results.push({ id: op.id, status: 'retry', error: e.message }); }
       else if (e instanceof Reject || e instanceof HttpError) results.push({ id: op.id, status: 'rejected', error: e.message });
       else {
         console.error('[sync] op failed', op.op, e);
+        held.add(key);
         results.push({ id: op.id, status: 'retry', error: e?.message || 'server error' });
       }
     }
   }
-  res.json({ results });
+  res.json({ results, server_time: new Date().toISOString() });
 });
 
 async function apply(c: Conn, op: Op, user: AuthUser, deviceId: string | null) {
@@ -143,7 +212,15 @@ async function saveOrder(c: Conn, o: any, user: AuthUser, deviceId: string | nul
   const t = now();
 
   // Items: upsert by id, never delete (voiding is a flag).
-  const oldItems = new Map((await cq(c, 'SELECT id, voided FROM order_items WHERE order_id = ?', [o.id])).map((r) => [r.id, r]));
+  const oldItemRows = await cq(c, 'SELECT id, name, qty, unit_price, notes, voided FROM order_items WHERE order_id = ?', [o.id]);
+  const oldItems = new Map(oldItemRows.map((r) => [r.id, r]));
+
+  // Two terminals changed this order while offline: the server copy moved on (higher seq) since this terminal last saw it
+  // (base_seq), and another terminal made that change. Both changes are kept (items are merged by id, nothing is
+  // deleted); the header fields take this later change, and the earlier values are recorded for a manager to review.
+  const baseSeq = Math.floor(num(o.base_seq, -1));
+  const conflict = !!existing && baseSeq >= 0 && Number(existing.seq) > baseSeq &&
+    !!existing.last_device_id && !!deviceId && existing.last_device_id !== deviceId;
   for (const it of items) {
     if (!isUuid(it?.id)) throw new Reject('item id must be a UUID');
     const old = oldItems.get(it.id);
@@ -182,9 +259,34 @@ async function saveOrder(c: Conn, o: any, user: AuthUser, deviceId: string | nul
     paid_by_name: status === 'paid' ? existing?.paid_by_name || str(o.paid_by_name, 100) || user.name : null,
     paid_at: status === 'paid' ? existing?.paid_at || dt(o.paid_at) || t : null,
     void_reason: status === 'void' ? str(o.void_reason, 255) || existing?.void_reason || null : null,
+    last_device_id: deviceId ?? existing?.last_device_id ?? null,
+    needs_review: conflict ? 1 : Number(existing?.needs_review ?? 0),
     updated_at: t,
     seq,
   };
+
+  if (conflict) {
+    const changes: { field: string; before: unknown; after: unknown }[] = [];
+    for (const k of ['type', 'table_name', 'customer_name', 'customer_phone', 'customer_address', 'guests', 'notes', 'discount', 'total', 'status'] as const) {
+      const before = existing[k] ?? null;
+      const after = (fields as any)[k] ?? null;
+      if (String(before ?? '') !== String(after ?? '')) changes.push({ field: k, before, after });
+    }
+    const itemChanges: { name: string; change: string }[] = [];
+    for (const it of items) {
+      const old = oldItems.get(it.id);
+      const name = str(it.name, 120) || 'Item';
+      if (!old) itemChanges.push({ name, change: `added ${num(it.qty, 1)}` });
+      else if (Number(old.qty) !== num(it.qty, 1)) itemChanges.push({ name, change: `qty ${Number(old.qty)} → ${num(it.qty, 1)}` });
+      else if (!old.voided && it.voided) itemChanges.push({ name, change: 'removed' });
+    }
+    const sent = new Set(items.map((i) => i.id));
+    for (const old of oldItemRows) if (!sent.has(old.id) && !old.voided) itemChanges.push({ name: old.name, change: 'added on the other terminal (kept)' });
+    await cq(c, `INSERT INTO order_conflicts (id, order_id, order_no, kind, device_id, other_device_id, user_id, user_name, details, created_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?)`, [uuid(), o.id, fields.order_no, 'concurrent_edit', deviceId, existing.last_device_id, user.id, user.name,
+      JSON.stringify({ changes, items: itemChanges, total_before: Number(existing.total), total_after: total }).slice(0, 60000), t]);
+    await auditTx(c, user, 'order.conflict', o.id, { order_no: fields.order_no, changes: changes.length, items: itemChanges.length }, deviceId);
+  }
 
   if (existing) {
     const keys = Object.keys(fields);
@@ -279,6 +381,8 @@ async function addPayment(c: Conn, p: any, user: AuthUser, deviceId: string | nu
   const order = (await cq(c, 'SELECT * FROM orders WHERE id = ? FOR UPDATE', [p.order_id]))[0];
   if (!order) throw new Retry('order not on server yet');
   if ((await cq(c, 'SELECT id FROM payments WHERE id = ?', [p.id])).length) return;
+  // Easypaisa taken while the terminal had no internet: kept, but a manager must check the money arrived.
+  const verifyStatus = p.method !== 'cash' && (p.offline === true || p.verify_status === 'pending') ? 'pending' : null;
 
   let screenshotId: string | null = null;
   if (typeof p.screenshot === 'string' && p.screenshot.startsWith('data:')) screenshotId = await saveDataUrl(c, p.screenshot, 'payment');
@@ -288,17 +392,27 @@ async function addPayment(c: Conn, p: any, user: AuthUser, deviceId: string | nu
   const t = now();
   await cq(c,
     `INSERT INTO payments (id, order_id, shift_id, method, bank_name, reference, amount, received, change_amount, screenshot_id,
-      user_id, user_name, device_id, created_at, updated_at, seq) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      user_id, user_name, device_id, verify_status, created_at, updated_at, seq) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     [p.id, p.order_id, isUuid(p.shift_id) ? p.shift_id : null, p.method, str(p.bank_name, 60) || null, str(p.reference, 100) || null,
       amount, p.received != null ? money(num(p.received)) : null, p.change_amount != null ? money(num(p.change_amount)) : null,
-      screenshotId, user.id, user.name, deviceId, dt(p.created_at) || t, t, seq]);
+      screenshotId, user.id, user.name, deviceId, verifyStatus, dt(p.created_at) || t, t, seq]);
+
+  // Payments are append-only, so a payment for an order another terminal cancelled is kept, and the order is flagged.
+  const payOnVoid = order.status === 'void';
+  if (payOnVoid) {
+    await cq(c, `INSERT INTO order_conflicts (id, order_id, order_no, kind, device_id, other_device_id, user_id, user_name, details, created_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?)`, [uuid(), order.id, order.order_no, 'payment_on_cancelled', deviceId, order.last_device_id ?? null, user.id, user.name,
+      JSON.stringify({ changes: [{ field: 'payment', before: 'order cancelled', after: `${p.method} ${amount}` }], items: [] }), t]);
+    await auditTx(c, user, 'order.conflict', order.id, { order_no: order.order_no, payment: amount }, deviceId);
+  }
 
   const paid = money(Number((await cq(c, 'SELECT COALESCE(SUM(amount), 0) AS s FROM payments WHERE order_id = ?', [p.order_id]))[0].s));
   const isPaid = order.status === 'open' && paid >= Number(order.total) - 0.009;
   await cq(c,
     `UPDATE orders SET paid_amount = ?, status = ?, paid_by = COALESCE(paid_by, ?), paid_by_name = COALESCE(paid_by_name, ?),
-      paid_at = COALESCE(paid_at, ?), updated_at = ?, seq = ? WHERE id = ?`,
-    [paid, isPaid ? 'paid' : order.status, isPaid ? user.id : null, isPaid ? user.name : null, isPaid ? dt(p.created_at) || t : null, t, seq, p.order_id]);
+      paid_at = COALESCE(paid_at, ?), last_device_id = COALESCE(?, last_device_id), needs_review = GREATEST(needs_review, ?), updated_at = ?, seq = ? WHERE id = ?`,
+    [paid, isPaid ? 'paid' : order.status, isPaid ? user.id : null, isPaid ? user.name : null, isPaid ? dt(p.created_at) || t : null,
+      deviceId, payOnVoid ? 1 : 0, t, seq, p.order_id]);
 }
 
 async function saveShift(c: Conn, s: any, user: AuthUser, deviceId: string | null) {

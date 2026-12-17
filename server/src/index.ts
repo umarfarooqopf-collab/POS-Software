@@ -42,7 +42,7 @@ let startupError: string | null = null;
 
 /* ---------------------------------------------------------------- health (works even when the DB is down) */
 
-app.get('/api/health', async (_req, res) => {
+app.get('/api/health', async (req, res) => {
   const out: any = {
     ok: false,
     version: config.version,
@@ -62,6 +62,11 @@ app.get('/api/health', async (_req, res) => {
     out.db_ms = Date.now() - t0;
     out.change_head = Number(r.head ?? 0);
     out.ok = dbReady;
+    // ?lite=1: the terminals' 15-second connection check. Skips the slow password checks below.
+    if (req.query.lite) {
+      res.setHeader('Cache-Control', 'no-store');
+      return void res.status(out.ok ? 200 : 503).json({ ok: out.ok, db: out.db, version: out.version, server_time: out.server_time });
+    }
     if (usingDefaultSecret) out.warnings.push('JWT_SECRET is not set: set it in Hostinger environment variables.');
     const sa = (await q('SELECT pin_hash, password_hash FROM users WHERE is_super = 1 LIMIT 1'))[0];
     if (sa && ((await checkHash('1234', sa.pin_hash)) || (await checkHash('admin12345', sa.password_hash))))

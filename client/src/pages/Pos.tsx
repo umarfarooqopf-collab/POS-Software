@@ -4,7 +4,7 @@ import { useSearchParams } from 'react-router-dom';
 import { db, parseJson, type DealLine, type OrderType, type Product, type VariantOption, type Variants } from '../lib/db';
 import { emptyCart, loadCart, saveCart, sendToKitchen, totals, validateCart, voidOrder, type Cart, type CartItem } from '../lib/orders';
 import { useSession, canPay } from '../lib/session';
-import { useOccupiedTables, useSettings } from '../lib/hooks';
+import { useOccupiedTables, usePendingOrderIds, useSettings } from '../lib/hooks';
 import { imgFallback, picture } from '../lib/image';
 import { haystack, matches, rank } from '../lib/search';
 import { printBill, printKitchenSlip } from '../lib/print';
@@ -609,6 +609,7 @@ function TablePicker({ current, occupied, onPick, onOpenOrder, onClose }: {
 }
 
 function OrderList({ onView, onClose }: { onView: (id: string) => void; onClose: () => void }) {
+  const pendingIds = usePendingOrderIds();
   const orders = useLiveQuery(() => db.orders.where('status').equals('open').reverse().sortBy('created_at'), [], []);
   const tickets = useLiveQuery(() => db.tickets.where('status').anyOf('new', 'preparing', 'ready').toArray(), [], []);
   const stat = (id: string) => {
@@ -625,7 +626,8 @@ function OrderList({ onView, onClose }: { onView: (id: string) => void; onClose:
         {orders.map((o) => (
           <button key={o.id} onClick={() => onView(o.id)} className="flex w-full items-center gap-3 px-2 py-3 text-left hover:bg-slate-50">
             <div className="flex-1">
-              <div className="font-bold">{o.order_no} <span className="font-normal text-slate-500">· {TYPE_LABEL[o.type]}</span> {stat(o.id)}</div>
+              <div className="font-bold">{o.order_no} <span className="font-normal text-slate-500">· {TYPE_LABEL[o.type]}</span> {stat(o.id)}
+                {pendingIds.has(o.id) && <> <Badge color="yellow">Pending sync</Badge></>}</div>
               <div className="text-sm text-slate-600">{o.table_name || o.customer_name || o.customer_phone || '—'} · by {o.created_by_name} · {new Date(o.created_at).toLocaleTimeString()}</div>
             </div>
             <div className="text-right">

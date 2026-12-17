@@ -72,6 +72,8 @@ export interface Order extends Synced {
   paid_by_name: string | null;
   paid_at: string | null;
   void_reason: string | null;
+  needs_review?: number; // 1 = changed on two terminals while offline; a manager should check it (server sets it)
+  last_device_id?: string | null;
 }
 export interface OrderItem extends Synced {
   id: string;
@@ -118,6 +120,8 @@ export interface Payment extends Synced {
   user_id: string | null;
   user_name: string | null;
   device_id: string | null;
+  verify_status?: 'pending' | 'verified' | null; // pending = Easypaisa taken offline, not yet checked by a manager
+  verified_by_name?: string | null;
 }
 export interface Shift extends Synced {
   id: string;

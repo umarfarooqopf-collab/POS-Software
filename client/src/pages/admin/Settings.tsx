@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { api } from '../../lib/api';
 import { useSettings } from '../../lib/hooks';
 import { syncNow } from '../../lib/sync';
@@ -18,7 +19,7 @@ const FIELDS: { k: string; label: string; hint?: string; textarea?: boolean; tog
   { k: 'receipt_paper', label: 'Receipt paper width', options: [['80', '80 mm (default)'], ['58', '58 mm']] },
   { k: 'footer_powered_by', label: 'Receipt credit line (bottom of every receipt)', hint: 'Super admin only. Leave empty to use the default.', superOnly: true },
   { k: 'footer_whatsapp', label: 'Receipt credit WhatsApp number', hint: 'Printed next to a WhatsApp icon under the credit line.', superOnly: true },
-  { k: 'poll_seconds', label: 'Sync / kitchen refresh every (seconds)', hint: '3-5 recommended. Lower = faster kitchen updates, more server load.' },
+  { k: 'poll_seconds', label: 'Sync / kitchen refresh every (seconds)', hint: '3 to 5 seconds (values outside are rounded into this range).' },
 ];
 
 export function SettingsAdmin() {
@@ -34,7 +35,10 @@ export function SettingsAdmin() {
   return (
     <div className="mx-auto max-w-2xl p-3">
       <div className="rounded-xl bg-white p-5 shadow-sm">
-        <h1 className="mb-4 text-xl font-black">Shop settings</h1>
+        <div className="mb-4 flex items-center gap-3">
+          <h1 className="text-xl font-black">Shop settings</h1>
+          <Link to="/sync" className="ml-auto rounded-lg bg-slate-100 px-3 py-2 text-sm font-semibold hover:bg-slate-200">Sync status (offline uploads) →</Link>
+        </div>
         {fields.map((f) => (
           f.toggle ? (
             <label key={f.k} className="mb-4 flex cursor-pointer items-start gap-3 rounded-lg bg-slate-50 p-3">

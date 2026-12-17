@@ -1,7 +1,7 @@
 import { useEffect, type ReactNode } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { useSession, homeFor, isManager, canPay, canManageStaff, canManageUsers } from './lib/session';
-import { startSync } from './lib/sync';
+import { startSync, syncNow } from './lib/sync';
 import type { Role } from './lib/db';
 import { Layout } from './components/Layout';
 import { Toasts } from './components/ui';
@@ -12,6 +12,7 @@ import { KitchenPage } from './pages/Kitchen';
 import { OrdersPage } from './pages/Orders';
 import { ShiftPage } from './pages/Shift';
 import { DebugPage } from './pages/Debug';
+import { SyncPage } from './pages/Sync';
 import { MenuAdmin } from './pages/admin/Menu';
 import { TablesAdmin } from './pages/admin/Tables';
 import { StockAdmin } from './pages/admin/Stock';
@@ -37,8 +38,9 @@ export function App() {
   const isOwner = user?.role === 'owner';
   useEffect(() => {
     // The owner's phone is read-only and online-only: no local copy of the shop's data.
-    if (user && !isOwner && !user.must_change) startSync();
-  }, [user, isOwner]);
+    // On every login the local copy (menu, tables, staff, settings, recent orders) is refreshed from the server at once.
+    if (user && !isOwner && !user.must_change) { startSync(); syncNow(); }
+  }, [user?.id, isOwner, user?.must_change]);
 
   // A temporary PIN/password must be replaced before anything else.
   if (user?.must_change) return <><ChangeCredentialsPage /><Toasts /></>;
@@ -65,6 +67,7 @@ export function App() {
           <Route path="/pos" element={<Guard allow={notKitchen}><PosPage /></Guard>} />
           <Route path="/orders" element={<Guard allow={notKitchen}><OrdersPage /></Guard>} />
           <Route path="/kitchen" element={<KitchenPage />} />
+          <Route path="/sync" element={<SyncPage />} />
           <Route path="/shift" element={<Guard allow={canPay}><ShiftPage /></Guard>} />
           <Route path="/admin/menu" element={<Guard allow={isManager}><MenuAdmin /></Guard>} />
           <Route path="/admin/tables" element={<Guard allow={isManager}><TablesAdmin /></Guard>} />

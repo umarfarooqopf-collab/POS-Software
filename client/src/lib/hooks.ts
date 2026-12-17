@@ -1,5 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from './db';
+import { pendingOrderIds } from './sync';
 
 export function useSettings(): Record<string, string> {
   const rows = useLiveQuery(() => db.settings.toArray(), [], []);
@@ -14,4 +15,9 @@ export function useOccupiedTables() {
     for (const o of open) if (o.type === 'dine_in' && o.table_id) m.set(o.table_id, { id: o.id, order_no: o.order_no, total: o.total });
     return m;
   }, [], new Map());
+}
+
+/** Ids of orders with changes on this device that the server has not confirmed yet ("Pending sync"). */
+export function usePendingOrderIds(): Set<string> {
+  return useLiveQuery(async () => pendingOrderIds(await db.outbox.toArray()), [], new Set<string>());
 }

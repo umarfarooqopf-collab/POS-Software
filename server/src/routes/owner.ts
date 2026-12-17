@@ -79,7 +79,7 @@ ownerRouter.get('/owner/orders', ...owner, async (req, res) => {
   }
   const offset = Math.max(0, Math.floor(num(req.query.offset, 0)));
   const rows = await q(`SELECT o.id, o.order_no, o.type, o.table_name, o.customer_name, o.total, o.paid_amount, o.status,
-      o.created_by_name, o.paid_by_name, o.created_at, o.paid_at
+      o.created_by_name, o.paid_by_name, o.created_at, o.paid_at, o.needs_review
     FROM orders o WHERE ${where.join(' AND ')} ORDER BY o.created_at DESC LIMIT 101 OFFSET ${offset}`, params);
   const page = rows.slice(0, 100);
   const ids = page.map((r) => r.id);
@@ -96,10 +96,10 @@ ownerRouter.get('/owner/orders/:id', ...owner, async (req, res) => {
   const id = String(req.params.id);
   if (!isUuid(id)) throw new HttpError(400, 'Bad order id');
   const order = (await q(`SELECT id, order_no, type, table_name, customer_name, customer_phone, guests, notes, subtotal, discount, tax, total,
-      paid_amount, status, created_by_name, paid_by_name, created_at, paid_at, void_reason FROM orders WHERE id = ?`, [id]))[0];
+      paid_amount, status, created_by_name, paid_by_name, created_at, paid_at, void_reason, needs_review FROM orders WHERE id = ?`, [id]))[0];
   if (!order) throw new HttpError(404, 'Order not found');
   const items = await q('SELECT name, qty, unit_price, deal_items, notes, voided FROM order_items WHERE order_id = ? ORDER BY created_at', [id]);
-  const payments = await q('SELECT method, reference, amount, received, change_amount, user_name, created_at FROM payments WHERE order_id = ? ORDER BY created_at', [id]);
+  const payments = await q('SELECT method, reference, amount, received, change_amount, user_name, verify_status, created_at FROM payments WHERE order_id = ? ORDER BY created_at', [id]);
   const tickets = await q('SELECT batch, status, created_at, preparing_at, ready_at, served_at FROM kitchen_tickets WHERE order_id = ? ORDER BY batch', [id]);
   res.json({ order, items, payments, tickets });
 });

@@ -3,6 +3,7 @@ import { api, ApiError } from './api';
 import { db, getMeta, setMeta, type OutboxItem } from './db';
 import { anyToken, getMemoryPin, getSession, getToken, serverLogin, markOnline, forceLogout, dropToken, dropTokenByValue } from './session';
 import { nowIso, setCurrency } from './util';
+import { API_BASE } from './native';
 
 export interface SyncState {
   online: boolean;
@@ -13,9 +14,12 @@ export interface SyncState {
   lastError: string | null;
   waitingFor: string[]; // users whose queued ops need them to log in again
   cursor: number;
+  /** The last sync attempt reached the server but went wrong (server error, refused data): shown as "Sync failed". */
+  syncError: boolean;
+  lastPing: string | null;
 }
 
-let state: SyncState = { online: navigator.onLine, syncing: false, pending: 0, failed: 0, lastSync: null, lastError: null, waitingFor: [], cursor: 0 };
+let state: SyncState = { online: navigator.onLine, syncing: false, pending: 0, failed: 0, lastSync: null, lastError: null, waitingFor: [], cursor: 0, syncError: false, lastPing: null };
 const listeners = new Set<() => void>();
 function set(p: Partial<SyncState>) {
   state = { ...state, ...p };
@@ -33,6 +37,39 @@ let again = false;
 let failures = 0;
 let started = false;
 let lastPrune = 0;
+let pingTimer: ReturnType<typeof setInterval> | null = null;
+
+/* ---------------------------------------------------------------- connection check */
+
+const PING_MS = 15_000;
+
+/**
+ * Real connection check: navigator.onLine only says a network exists, not that the server answers.
+ * Pings /api/health every 15 s (lite mode: no slow checks). Coming back online starts a sync at once.
+ */
+export async function checkConnection(): Promise<boolean> {
+  let ok = false;
+  let dbDown = false;
+  if (navigator.onLine) {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 6000);
+    try {
+      const r = await fetch(`${API_BASE}/health?lite=1`, { cache: 'no-store', signal: ctrl.signal });
+      // Our server answers JSON even when its database is down (503); a host error page (no JSON) means it is not running.
+      const body = await r.json().catch(() => null);
+      ok = !!body;
+      dbDown = !!body && !r.ok;
+    } catch {
+      ok = false;
+    } finally {
+      clearTimeout(t);
+    }
+  }
+  const wasOnline = state.online;
+  set({ online: ok, lastPing: nowIso(), ...(dbDown ? { syncError: true, lastError: 'The server is up but its database is not reachable' } : {}) });
+  if (ok && !wasOnline) syncNow();
+  return ok;
+}
 
 /** Entities with queued changes: server copies must not overwrite them until they are uploaded. */
 async function pendingEntityIds(): Promise<Set<string>> {
@@ -161,18 +198,23 @@ export async function applySettings() {
   const s = await db.settings.toArray();
   const m = Object.fromEntries(s.map((x) => [x.k, x.v]));
   setCurrency(m.currency || 'Rs');
-  const secs = Math.min(30, Math.max(2, Number(m.poll_seconds) || 4));
+  // Kitchen screen and Order List refresh this often while online (3 to 5 seconds).
+  const secs = Math.min(5, Math.max(3, Number(m.poll_seconds) || 4));
   pollMs = secs * 1000;
 }
 
-/** Keep the device database small: drop finished orders older than 3 days that are already on the server. */
+/**
+ * Keep the device database small: drop finished orders older than 3 days that are already on the server.
+ * An order counts as "on the server" only when it has no queued change AND it came back from the server (seq set):
+ * a local order is never deleted before the server has confirmed it.
+ */
 async function prune() {
   if (Date.now() - lastPrune < 3600_000) return;
   lastPrune = Date.now();
   const cutoff = new Date(Date.now() - 3 * 86400_000).toISOString();
   const pendingIds = await pendingEntityIds();
   const openShifts = new Set((await db.shifts.where('status').equals('open').primaryKeys()) as string[]);
-  const old = await db.orders.where('created_at').below(cutoff).filter((o) => o.status !== 'open' && !pendingIds.has(o.id)).toArray();
+  const old = await db.orders.where('created_at').below(cutoff).filter((o) => o.status !== 'open' && !!o.seq && !pendingIds.has(o.id) && !o.needs_review).toArray();
   for (const o of old) {
     const pays = await db.payments.where('order_id').equals(o.id).toArray();
     if (pays.some((p) => p.shift_id && openShifts.has(p.shift_id))) continue;
@@ -190,6 +232,13 @@ async function prune() {
 
 async function tick() {
   if (running) { again = true; return; }
+  // No network at all: don't even try; the 'online' event or the next ping wakes the sync up.
+  if (!navigator.onLine) {
+    set({ online: false });
+    await refreshCounts();
+    schedule(PING_MS);
+    return;
+  }
   running = true;
   set({ syncing: true });
   try {
@@ -197,12 +246,12 @@ async function tick() {
     await pull();
     await prune();
     failures = 0;
-    set({ online: true, lastSync: nowIso(), lastError: null });
+    set({ online: true, lastSync: nowIso(), lastError: null, syncError: false });
     await setMeta('last_sync', nowIso());
   } catch (e: any) {
     failures++;
     const network = e instanceof ApiError ? e.network : true;
-    set({ online: network ? false : state.online, lastError: e?.message || String(e) });
+    set({ online: network ? false : true, syncError: !network, lastError: e?.message || String(e) });
   } finally {
     await refreshCounts();
     running = false;
@@ -233,10 +282,31 @@ export async function startSync() {
   state.cursor = await getMeta<number>('cursor', 0);
   await applySettings();
   await refreshCounts();
-  window.addEventListener('online', () => syncNow());
+  window.addEventListener('online', () => { checkConnection(); syncNow(); });
   window.addEventListener('offline', () => set({ online: false }));
   document.addEventListener('visibilitychange', () => { if (!document.hidden) syncNow(); });
+  if (!pingTimer) pingTimer = setInterval(() => { if (!document.hidden || !state.online) checkConnection(); }, PING_MS);
+  checkConnection();
   tick();
+}
+
+/** Failed uploads (refused by the server) are tried again: used by the badge's Retry button and the Sync page. */
+export async function retryFailed() {
+  await db.outbox.where('status').equals('failed').modify({ status: 'pending', error: null });
+  await refreshCounts();
+  set({ syncError: false });
+  failures = 0;
+  if (started) schedule(30);
+}
+
+/** Order ids with changes on this device that the server has not confirmed yet ("Pending sync"). */
+export function pendingOrderIds(outbox: OutboxItem[]): Set<string> {
+  const ids = new Set<string>();
+  for (const o of outbox) {
+    if (o.op === 'order.save') ids.add(o.entity_id);
+    else if (o.payload?.order_id) ids.add(o.payload.order_id);
+  }
+  return ids;
 }
 
 export async function resetCursor() {

@@ -349,6 +349,47 @@ adminRouter.get('/admin/audit', staffAdmin, async (req, res) => {
   res.json({ rows });
 });
 
+/* ---------------------------------------------------------------- offline sync review */
+
+/** Orders two terminals changed while offline (needs_review = 1), with what each conflict changed. */
+adminRouter.get('/admin/orders/:id/conflicts', manager, async (req, res) => {
+  const id = String(req.params.id);
+  if (!isUuid(id)) throw new HttpError(400, 'Bad order id');
+  const rows = await q(`SELECT c.*, d1.prefix AS device_prefix, d2.prefix AS other_device_prefix FROM order_conflicts c
+    LEFT JOIN devices d1 ON d1.id = c.device_id LEFT JOIN devices d2 ON d2.id = c.other_device_id
+    WHERE c.order_id = ? ORDER BY c.created_at`, [id]);
+  res.json({ rows: rows.map((r) => ({ ...r, details: (() => { try { return JSON.parse(r.details || 'null'); } catch { return null; } })() })) });
+});
+
+adminRouter.post('/admin/orders/:id/reviewed', manager, async (req, res) => {
+  const id = String(req.params.id);
+  if (!isUuid(id)) throw new HttpError(400, 'Bad order id');
+  await withTx(async (c) => {
+    const seq = await nextSeq(c);
+    const t = now();
+    const [r]: any = await c.query('UPDATE orders SET needs_review = 0, updated_at = ?, seq = ? WHERE id = ?', [t, seq, id]);
+    if (!r.affectedRows) throw new HttpError(404, 'Order not found');
+    await cq(c, 'UPDATE order_conflicts SET resolved_at = ?, resolved_by_name = ? WHERE order_id = ? AND resolved_at IS NULL', [t, req.user!.name, id]);
+  });
+  await audit(req.user, 'order.reviewed', 'order', id, null, req.deviceId);
+  res.json({ ok: true });
+});
+
+/** Easypaisa taken offline: a manager confirms the money arrived. */
+adminRouter.post('/admin/payments/:id/verify', manager, async (req, res) => {
+  const id = String(req.params.id);
+  if (!isUuid(id)) throw new HttpError(400, 'Bad payment id');
+  await withTx(async (c) => {
+    const seq = await nextSeq(c);
+    const t = now();
+    const [r]: any = await c.query(`UPDATE payments SET verify_status = 'verified', verified_by_name = ?, verified_at = ?, updated_at = ?, seq = ?
+      WHERE id = ? AND verify_status = 'pending'`, [req.user!.name, t, t, seq, id]);
+    if (!r.affectedRows) throw new HttpError(404, 'No payment waiting for verification');
+  });
+  await audit(req.user, 'payment.verify', 'payment', id, null, req.deviceId);
+  res.json({ ok: true });
+});
+
 adminRouter.get('/admin/errors', superOnly, async (_req, res) => {
   res.json({ rows: await q('SELECT * FROM client_errors ORDER BY id DESC LIMIT 100') });
 });

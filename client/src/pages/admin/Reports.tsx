@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { api } from '../../lib/api';
+import { api, ApiError } from '../../lib/api';
+import { localOrders, localSummary } from '../../lib/localReports';
 import { useSettings } from '../../lib/hooks';
 import { creditFooter, logoHtml, paperOf, printHtml } from '../../lib/print';
 import { imageUrl } from '../../lib/image';
@@ -28,6 +29,7 @@ export function ReportsPage() {
   const [orders, setOrders] = useState<any[]>([]);
   const [shifts, setShifts] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
+  const [local, setLocal] = useState(false); // showing this device's own data (server not reachable)
 
   // Local-day boundaries converted to UTC instants for the server.
   const qs = () => {
@@ -38,12 +40,22 @@ export function ReportsPage() {
 
   async function load() {
     setLoading(true);
+    const f = new Date(from + 'T00:00:00').toISOString();
+    const t = addDays(new Date(to + 'T00:00:00'), 1).toISOString();
     try {
+      if (!navigator.onLine) throw new ApiError('offline', 0, true);
       if (tab === 'summary') setData(await api(`/reports/summary?${qs()}`));
       if (tab === 'orders') setOrders((await api<{ rows: any[] }>(`/reports/orders?${qs()}`)).rows);
       if (tab === 'shifts') setShifts((await api<{ rows: any[] }>(`/reports/shifts?${qs()}`)).rows);
+      setLocal(false);
     } catch (e: any) {
-      toast(e.message, 'error');
+      // No connection: summary and orders come from this device's own data instead.
+      if (e instanceof ApiError && e.network) {
+        setLocal(true);
+        if (tab === 'summary') setData(await localSummary(f, t));
+        if (tab === 'orders') setOrders(await localOrders(f, t));
+        if (tab === 'shifts') setShifts([]);
+      } else toast(e.message, 'error');
     } finally {
       setLoading(false);
     }
@@ -81,6 +93,12 @@ export function ReportsPage() {
         {(['summary', 'orders', 'shifts'] as const).map((t) => <Btn key={t} kind={tab === t ? 'dark' : 'secondary'} className="capitalize" onClick={() => setTab(t)}>{t}</Btn>)}
         <span className="ml-auto self-center text-sm text-slate-500">Reports come from the server: sales from offline terminals appear after they sync.</span>
       </div>
+      {local && (
+        <p className="mb-3 rounded-lg bg-amber-50 p-3 text-sm font-semibold text-amber-900">
+          Offline: showing this device's saved data only (about the last 3 days, including orders synced from other terminals before the internet dropped).
+          {tab === 'shifts' && ' Shift reports need internet.'} Tap Refresh when back online for the full server report.
+        </p>
+      )}
 
       {tab === 'summary' && data && (
         <>

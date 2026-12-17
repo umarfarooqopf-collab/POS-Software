@@ -3,7 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db, parseJson, type DealLine } from '../lib/db';
 import { voidOrder } from '../lib/orders';
 import { canPay, isManager, useSession, verifyManagerPin } from '../lib/session';
-import { useSettings } from '../lib/hooks';
+import { usePendingOrderIds, useSettings } from '../lib/hooks';
 import { printBill, printKitchenSlip, printReceipt } from '../lib/print';
 import { TYPE_LABEL, cls, fmtDateTime, money, round2 } from '../lib/util';
 import { Badge, Btn, Field, Modal, inputCls, toast } from './ui';
@@ -23,6 +23,7 @@ export function OrderPopup({ orderId, onClose, onPay, onEdit, onVoided }: {
   const user = useSession()!;
   const settings = useSettings();
   const [voiding, setVoiding] = useState(false);
+  const pendingIds = usePendingOrderIds();
   const order = useLiveQuery(() => db.orders.get(orderId), [orderId]);
   const items = useLiveQuery(() => db.order_items.where('order_id').equals(orderId).sortBy('created_at'), [orderId], []);
   const pays = useLiveQuery(() => db.payments.where('order_id').equals(orderId).toArray(), [orderId], []);
@@ -71,6 +72,9 @@ export function OrderPopup({ orderId, onClose, onPay, onEdit, onVoided }: {
         <div className="text-slate-500">Cashier</div><div className="font-semibold">{order.paid_by_name || order.created_by_name || '—'}</div>
         {(order.customer_name || order.customer_phone) && <><div className="text-slate-500">Customer</div><div className="font-semibold">{order.customer_name} {order.customer_phone}</div></>}
         <div className="text-slate-500">Payment</div><div>{status}</div>
+        {pendingIds.has(order.id) && <><div className="text-slate-500">Server</div><div><Badge color="yellow">Pending sync</Badge></div></>}
+        {order.needs_review === 1 && <><div className="text-slate-500">Check</div><div><Badge color="purple">Needs review (changed on two terminals)</Badge></div></>}
+        {pays.some((p) => p.verify_status === 'pending') && <><div className="text-slate-500">Easypaisa</div><div><Badge color="yellow">Pending verification</Badge></div></>}
       </div>
 
       <div className="rounded-lg border">

@@ -7,12 +7,16 @@
 export function registerServiceWorker() {
   // The Android app bundles every file itself, so it needs no service worker.
   if (!('serviceWorker' in navigator) || import.meta.env.DEV || import.meta.env.MODE === 'android') return;
-  window.addEventListener('load', () => {
+  const register = () => {
     navigator.serviceWorker.register('/sw.js', { scope: '/' }).then((reg) => {
       // Look for a new version every 10 minutes and when the tablet comes back online.
       const check = () => reg.update().catch(() => {});
       setInterval(check, 10 * 60_000);
       window.addEventListener('online', check);
-    }).catch(() => {});
-  });
+    }).catch((e) => console.warn('[sw] registration failed', e));
+  };
+  // boot() awaits IndexedDB before calling this, so the page's 'load' event has usually fired already:
+  // waiting for it then meant the service worker was never registered and the app could not open offline.
+  if (document.readyState === 'complete') register();
+  else window.addEventListener('load', register, { once: true });
 }

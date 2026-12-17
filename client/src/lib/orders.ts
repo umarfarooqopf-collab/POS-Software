@@ -1,7 +1,7 @@
 import { db, parseJson, type DealLine, type Order, type OrderItem, type OrderType, type Payment, type PayMethod, type Shift, type Ticket, type TicketItem, type TicketStatus } from './db';
 import { getDeviceId, nextOrderNo } from './device';
 import type { SessionUser } from './session';
-import { enqueue, syncNow } from './sync';
+import { enqueue, getSyncState, syncNow } from './sync';
 import { nowIso, round2, uuid } from './util';
 
 export interface CartItem {
@@ -58,8 +58,9 @@ export function validateCart(cart: Cart): string | null {
   return null;
 }
 
+/** base_seq: the server version this terminal last saw, so the server can tell when another terminal changed the order meanwhile. */
 function orderPayload(o: Order, items: OrderItem[]) {
-  return { ...o, items };
+  return { ...o, items, base_seq: o.seq ?? 0 };
 }
 
 /** Writes the cart as an order (local DB + outbox). Returns the saved order. */
@@ -83,6 +84,7 @@ export async function saveCart(cart: Cart, user: SessionUser, taxRate: number, e
     paid_by: existing?.paid_by ?? null, paid_by_name: existing?.paid_by_name ?? null, paid_at: existing?.paid_at ?? null,
     void_reason: existing?.void_reason ?? null,
     created_at: cart.created_at || t, updated_at: t,
+    needs_review: existing?.needs_review, last_device_id: existing?.last_device_id, seq: existing?.seq,
     ...extra,
   };
   const items: OrderItem[] = cart.items.map((i) => ({
@@ -152,6 +154,8 @@ export interface PaymentDraft {
 /** Records payments; marks the order paid when fully covered. Payments go to the outbox before the order update. */
 export async function addPayments(orderId: string, drafts: PaymentDraft[], user: SessionUser, shift: Shift): Promise<Order> {
   const t = nowIso();
+  // Easypaisa without internet cannot be checked now: it is saved as "pending verification" for a manager.
+  const offline = !getSyncState().online;
   const result = await db.transaction('rw', [db.orders, db.order_items, db.payments, db.outbox], async () => {
     const order = await db.orders.get(orderId);
     if (!order) throw new Error('Order not found');
@@ -160,9 +164,10 @@ export async function addPayments(orderId: string, drafts: PaymentDraft[], user:
         id: uuid(), order_id: orderId, shift_id: shift.id, method: d.method, bank_name: d.bank_name || null, reference: d.reference || null,
         amount: round2(d.amount), received: d.received ?? null, change_amount: d.change_amount ?? null, screenshot_id: null,
         user_id: user.id, user_name: user.name, device_id: getDeviceId(), created_at: t, updated_at: t,
+        verify_status: d.method !== 'cash' && offline ? 'pending' : null,
       };
       await db.payments.put(p);
-      await enqueue('payment.add', p.id, { ...p, screenshot: d.screenshot || null }, user.id, uuid());
+      await enqueue('payment.add', p.id, { ...p, offline, screenshot: d.screenshot || null }, user.id, uuid());
     }
     const paid = round2((await db.payments.where('order_id').equals(orderId).toArray()).reduce((s, p) => s + p.amount, 0));
     const done = paid >= order.total - 0.009;

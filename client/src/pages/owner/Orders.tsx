@@ -139,7 +139,7 @@ function FilterSheet({ value, onClose, onApply }: { value: Filters; onClose: () 
 interface Detail {
   order: Record<string, any>;
   items: { name: string; qty: number; unit_price: number; deal_items: string | null; notes: string | null; voided: number }[];
-  payments: { method: string; reference: string | null; amount: number; received: number | null; change_amount: number | null; user_name: string | null; created_at: string }[];
+  payments: { method: string; reference: string | null; amount: number; received: number | null; change_amount: number | null; user_name: string | null; verify_status?: string | null; created_at: string }[];
   tickets: { batch: number; status: string; created_at: string; preparing_at: string | null; ready_at: string | null; served_at: string | null }[];
 }
 
@@ -157,6 +157,7 @@ function OrderSheet({ id, onClose }: { id: string; onClose: () => void }) {
           <div className="flex flex-wrap items-center gap-1.5">
             <StatusBadge status={o!.status} />
             {[...new Set(data.payments.map((p) => (p.method === 'cash' ? 'cash' : 'easypaisa')))].map((m) => <MethodBadge key={m} method={m} />)}
+            {Number(o!.needs_review) === 1 && <span className="rounded-full bg-purple-100 px-2 py-0.5 text-xs font-bold text-purple-800">Needs review: changed on two terminals offline</span>}
             <span className="text-sm text-slate-600">{TYPE_LABEL[o!.type] || o!.type}{o!.table_name ? ` · ${o!.table_name}` : ''}{o!.guests ? ` · ${o!.guests} guests` : ''}</span>
           </div>
           {(o!.customer_name || o!.customer_phone) && <p className="text-sm">{o!.customer_name} {o!.customer_phone}</p>}
@@ -195,7 +196,7 @@ function OrderSheet({ id, onClose }: { id: string; onClose: () => void }) {
               <h3 className="mb-1 text-sm font-bold uppercase text-slate-500">Payments</h3>
               {data.payments.map((p, k) => (
                 <div key={k} className="mb-2 rounded-xl bg-slate-50 p-3 text-sm">
-                  <div className="flex items-center justify-between gap-2"><MethodBadge method={p.method === 'cash' ? 'cash' : 'easypaisa'} /><b>{money(p.amount)}</b></div>
+                  <div className="flex items-center justify-between gap-2"><MethodBadge method={p.method === 'cash' ? 'cash' : 'easypaisa'} />{p.verify_status === 'pending' && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800">Pending verification</span>}<b className="ml-auto">{money(p.amount)}</b></div>
                   {p.reference && <div className="mt-1 break-all text-slate-600">Transaction ID: {p.reference}</div>}
                   {p.method === 'cash' && p.received != null && <div className="mt-1 text-slate-600">Received {money(p.received)} · change {money(p.change_amount || 0)}</div>}
                   <div className="mt-1 text-xs text-slate-500">{p.user_name || '?'} · {fmtDateTime(p.created_at)}</div>

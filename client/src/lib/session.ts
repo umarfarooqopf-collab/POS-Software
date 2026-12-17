@@ -131,10 +131,13 @@ export async function verifyManagerPin(pin: string): Promise<string | null> {
   return null;
 }
 
-/** Keeps tokens so this user's queued sales still upload after logout. */
-export function logout() {
+/**
+ * Keeps tokens so this user's queued sales still upload after logout. keepUploadLogin (manager override with unsynced
+ * changes): the PIN of an offline login also stays in memory until the page is closed, so those changes can still upload.
+ */
+export function logout(opts: { keepUploadLogin?: boolean } = {}) {
   if (session) {
-    memoryPins.delete(session.id);
+    if (!opts.keepUploadLogin) memoryPins.delete(session.id);
     if (!session.offline) api('/auth/logout', { method: 'POST', timeout: 4000 }).catch(() => {}); // audit log
   }
   setSession(null);

@@ -276,6 +276,45 @@ migrations.push({
   ],
 });
 
+migrations.push({
+  name: '005_order_review',
+  statements: [
+    // needs_review = 1: two terminals changed the same order while offline; both changes were kept (see order_conflicts).
+    // last_device_id: terminal that last changed the order, used to tell a real conflict from a terminal's own later edit.
+    `ALTER TABLE orders ADD COLUMN needs_review TINYINT(1) NOT NULL DEFAULT 0, ADD COLUMN last_device_id CHAR(36) NULL`,
+  ],
+});
+
+migrations.push({
+  name: '006_payment_verify',
+  statements: [
+    // 'pending' = Easypaisa taken while the terminal was offline: a manager checks it arrived, then marks it 'verified'.
+    `ALTER TABLE payments ADD COLUMN verify_status VARCHAR(12) NULL, ADD COLUMN verified_by_name VARCHAR(100) NULL, ADD COLUMN verified_at DATETIME(3) NULL`,
+  ],
+});
+
+migrations.push({
+  name: '007_order_conflicts',
+  statements: [
+    `CREATE TABLE IF NOT EXISTS order_conflicts (
+      id CHAR(36) PRIMARY KEY,
+      order_id CHAR(36) NOT NULL,
+      order_no VARCHAR(30) NULL,
+      kind VARCHAR(30) NOT NULL,
+      device_id CHAR(36) NULL,
+      other_device_id CHAR(36) NULL,
+      user_id CHAR(36) NULL,
+      user_name VARCHAR(100) NULL,
+      details TEXT NULL,
+      created_at DATETIME(3) NOT NULL,
+      resolved_at DATETIME(3) NULL,
+      resolved_by_name VARCHAR(100) NULL,
+      KEY idx_order (order_id),
+      KEY idx_open (resolved_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  ],
+});
+
 export interface MigrationStatus {
   ok: boolean;
   applied: string[];

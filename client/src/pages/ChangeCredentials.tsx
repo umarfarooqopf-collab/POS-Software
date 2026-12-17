@@ -64,7 +64,7 @@ export function ChangeCredentialsPage() {
         <button type="submit" disabled={busy} className="min-h-12 w-full rounded-xl bg-orange-600 text-lg font-bold text-white active:bg-orange-700 disabled:opacity-50">
           {busy ? 'Saving…' : 'Save and continue'}
         </button>
-        <button type="button" onClick={logout} className="mt-2 min-h-11 w-full text-sm font-semibold text-slate-500">Log out</button>
+        <button type="button" onClick={() => logout()} className="mt-2 min-h-11 w-full text-sm font-semibold text-slate-500">Log out</button>
       </form>
     </div>
   );
